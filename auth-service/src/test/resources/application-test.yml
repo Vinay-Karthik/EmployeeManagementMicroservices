@@ -1,0 +1,29 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:auth_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+
+eureka:
+  client:
+    enabled: false
+
+spring.cloud.discovery.enabled: false
+
+security:
+  jwt:
+    secret: dGVzdC1zZWNyZXQta2V5LWZvci1qdW5pdC10ZXN0cy0xMjM0NTY3OA==
+    access-expiration-ms: 900000
+    issuer: employee-management-test
+
+auth:
+  redis:
+    token-state-enabled: false
