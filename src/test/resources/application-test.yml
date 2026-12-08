@@ -1,0 +1,35 @@
+# Test profile: in-memory H2 database so tests do not need a running MySQL server.
+spring:
+  jackson:
+    default-property-inclusion: non_null
+
+  datasource:
+    url: jdbc:h2:mem:employee_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+
+security:
+  jwt:
+    secret: dGVzdC1zZWNyZXQta2V5LWZvci1qdW5pdC10ZXN0cy0xMjM0NTY3OA==
+    access-expiration-ms: 900000
+    issuer: employee-management-test
+
+attendance:
+  late-threshold: "09:00:00"
+  standard-work-minutes: 480
+  half-day-threshold-minutes: 240
+  absent-mark-cron: "-"
+
+rate:
+  limit:
+    capacity: 100
