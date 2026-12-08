@@ -8,10 +8,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.data.redis.core.ReactiveValueOperations;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
@@ -35,6 +37,35 @@ class JwtAuthenticationGlobalFilterTest {
         ObjectProvider<ReactiveStringRedisTemplate> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(null);
         return new JwtAuthenticationGlobalFilter(jwtService, provider, new ObjectMapper());
+    }
+
+    @SuppressWarnings("unchecked")
+    private JwtAuthenticationGlobalFilter createFilterWithRedis(String key, String value) {
+        GatewayJwtService jwtService = new GatewayJwtService(SECRET, ISSUER);
+        ReactiveStringRedisTemplate redisTemplate = mock(ReactiveStringRedisTemplate.class);
+        ReactiveValueOperations<String, String> valueOps = mock(ReactiveValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get(key)).thenReturn(Mono.just(value));
+        ObjectProvider<ReactiveStringRedisTemplate> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(redisTemplate);
+        JwtAuthenticationGlobalFilter filter = new JwtAuthenticationGlobalFilter(jwtService, provider, new ObjectMapper());
+        ReflectionTestUtils.setField(filter, "tokenCheckEnabled", true);
+        return filter;
+    }
+
+    private String mintJwt(Long uid, String username, String role, int tokenVersion) {
+        SecretKey key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(SECRET));
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .subject(username)
+                .claim("uid", uid)
+                .claim("role", role)
+                .claim("tokenVersion", tokenVersion)
+                .issuer(ISSUER)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plusSeconds(300)))
+                .signWith(key, Jwts.SIG.HS256)
+                .compact();
     }
 
     @Test
@@ -71,20 +102,22 @@ class JwtAuthenticationGlobalFilterTest {
     }
 
     @Test
+    void rejectsMalformedBearerToken() {
+        JwtAuthenticationGlobalFilter filter = createFilter();
+        MockServerHttpRequest request = MockServerHttpRequest.get("/api/payroll/payslips")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-valid-jwt")
+                .build();
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
+
+        filter.filter(exchange, ex -> Mono.empty()).block();
+
+        assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
+    }
+
+    @Test
     void forwardsTrustedIdentityHeadersForValidJwt() {
         JwtAuthenticationGlobalFilter filter = createFilter();
-        SecretKey key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(SECRET));
-        Instant now = Instant.now();
-        String jwt = Jwts.builder()
-                .subject("alice")
-                .claim("uid", 42L)
-                .claim("role", "ROLE_EMPLOYEE")
-                .claim("tokenVersion", 3)
-                .issuer(ISSUER)
-                .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plusSeconds(300)))
-                .signWith(key, Jwts.SIG.HS256)
-                .compact();
+        String jwt = mintJwt(42L, "alice", "ROLE_EMPLOYEE", 3);
 
         MockServerHttpRequest request = MockServerHttpRequest.get("/api/employees")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt)
@@ -104,5 +137,41 @@ class JwtAuthenticationGlobalFilterTest {
         assertEquals("alice", forwarded.getFirst("X-Username"));
         assertEquals("ROLE_EMPLOYEE", forwarded.getFirst("X-User-Role"));
         assertEquals("3", forwarded.getFirst("X-Token-Version"));
+    }
+
+    @Test
+    void rejectsInvalidatedTokenWhenRedisVersionDiffersOrAccountDisabled() {
+        String jwt = mintJwt(42L, "alice", "ROLE_EMPLOYEE", 3);
+
+        JwtAuthenticationGlobalFilter staleVersionFilter =
+                createFilterWithRedis("auth:token-state:ROLE_EMPLOYEE:42", "true:4");
+        MockServerWebExchange staleExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/employees")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt)
+                        .build());
+        staleVersionFilter.filter(staleExchange, ex -> Mono.empty()).block();
+        assertEquals(HttpStatus.UNAUTHORIZED, staleExchange.getResponse().getStatusCode());
+
+        JwtAuthenticationGlobalFilter disabledFilter =
+                createFilterWithRedis("auth:token-state:ROLE_EMPLOYEE:42", "false:3");
+        MockServerWebExchange disabledExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/employees")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt)
+                        .build());
+        disabledFilter.filter(disabledExchange, ex -> Mono.empty()).block();
+        assertEquals(HttpStatus.UNAUTHORIZED, disabledExchange.getResponse().getStatusCode());
+
+        JwtAuthenticationGlobalFilter matchingFilter =
+                createFilterWithRedis("auth:token-state:ROLE_EMPLOYEE:42", "true:3");
+        MockServerWebExchange okExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/employees")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt)
+                        .build());
+        AtomicReference<ServerWebExchange> captured = new AtomicReference<>();
+        matchingFilter.filter(okExchange, ex -> {
+            captured.set(ex);
+            return Mono.empty();
+        }).block();
+        assertNotNull(captured.get());
     }
 }
