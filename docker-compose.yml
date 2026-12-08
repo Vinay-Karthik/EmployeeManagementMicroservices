@@ -104,6 +104,8 @@ services:
       ATTENDANCE_SERVICE_URL: http://attendance-service
       LEAVE_CLIENT_ENABLED: "true"
       LEAVE_SERVICE_URL: http://leave-service
+      PAYROLL_CLIENT_ENABLED: "true"
+      PAYROLL_SERVICE_URL: http://payroll-service
       JWT_SECRET: ${JWT_SECRET:-ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
 
   attendance-service:
@@ -156,6 +158,35 @@ services:
       ATTENDANCE_SERVICE_URL: http://attendance-service
       JWT_SECRET: ${JWT_SECRET:-ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
 
+  payroll-service:
+    build: ./payroll-service
+    container_name: ems-payroll-service
+    depends_on:
+      mysql:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      discovery-server:
+        condition: service_healthy
+      employee-service:
+        condition: service_started
+      attendance-service:
+        condition: service_started
+      leave-service:
+        condition: service_started
+    ports:
+      - "8085:8085"
+    environment:
+      PAYROLL_DB_URL: jdbc:mysql://mysql:3306/payroll_db?createDatabaseIfNotExist=true
+      PAYROLL_DB_USERNAME: root
+      PAYROLL_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      EUREKA_URI: http://discovery-server:8761/eureka/
+      EMPLOYEE_SERVICE_URL: http://employee-service
+      ATTENDANCE_SERVICE_URL: http://attendance-service
+      LEAVE_SERVICE_URL: http://leave-service
+      JWT_SECRET: ${JWT_SECRET:-ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
+
   notification-service:
     build: ./notification-service
     container_name: ems-notification-service
@@ -185,6 +216,8 @@ services:
       attendance-service:
         condition: service_started
       leave-service:
+        condition: service_started
+      payroll-service:
         condition: service_started
     ports:
       - "8080:8080"

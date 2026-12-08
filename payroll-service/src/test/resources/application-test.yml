@@ -1,0 +1,36 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:payroll_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+
+eureka:
+  client:
+    enabled: false
+
+spring.cloud.discovery.enabled: false
+
+security:
+  jwt:
+    secret: dGVzdC1zZWNyZXQta2V5LWZvci1qdW5pdC10ZXN0cy0xMjM0NTY3OA==
+    issuer: employee-management-test
+
+clients:
+  employee-service:
+    base-url: http://localhost:8082
+  attendance-service:
+    base-url: http://localhost:8083
+  leave-service:
+    base-url: http://localhost:8084
+
+payroll:
+  kafka:
+    enabled: true

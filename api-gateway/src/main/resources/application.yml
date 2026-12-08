@@ -26,11 +26,20 @@ spring:
           filters:
             - StripPrefix=1
 
-        # Strangler Fig: Keep salary-structure endpoints on monolith until Phase 4 payroll-service extraction
-        - id: monolith-salary-structure
-          uri: ${MONOLITH_URI:http://localhost:8089}
+        # Phase 4: Extracted Payroll & Salary Structure Service (before /api/employees/**)
+        - id: payroll-service-salary-structure
+          uri: ${PAYROLL_SERVICE_URI:lb://payroll-service}
           predicates:
             - Path=/api/employees/*/salary-structure
+          filters:
+            - StripPrefix=1
+
+        - id: payroll-service-payroll
+          uri: ${PAYROLL_SERVICE_URI:lb://payroll-service}
+          predicates:
+            - Path=/api/payroll/**
+          filters:
+            - StripPrefix=1
 
         # Phase 2: Extracted Employee & Department Service
         - id: employee-service-employees
@@ -68,12 +77,6 @@ spring:
             - Path=/api/leaves/**
           filters:
             - StripPrefix=1
-
-        # Strangler Fig: Remaining endpoints route to monolith until Phase 4 extracts payroll-service
-        - id: monolith-fallback
-          uri: ${MONOLITH_URI:http://localhost:8089}
-          predicates:
-            - Path=/api/payroll/**
 
 eureka:
   client:

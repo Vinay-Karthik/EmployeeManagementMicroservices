@@ -1,0 +1,59 @@
+server:
+  port: ${SERVER_PORT:8085}
+
+spring:
+  application:
+    name: payroll-service
+  datasource:
+    url: ${PAYROLL_DB_URL:jdbc:mysql://localhost:3306/payroll_db?createDatabaseIfNotExist=true}
+    username: ${PAYROLL_DB_USERNAME:root}
+    password: ${PAYROLL_DB_PASSWORD:123456}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        spring.json.add.type.headers: false
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    service-url:
+      defaultZone: ${EUREKA_URI:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
+    issuer: ${JWT_ISSUER:employee-management}
+
+clients:
+  employee-service:
+    base-url: ${EMPLOYEE_SERVICE_URL:http://employee-service}
+  attendance-service:
+    base-url: ${ATTENDANCE_SERVICE_URL:http://attendance-service}
+  leave-service:
+    base-url: ${LEAVE_SERVICE_URL:http://leave-service}
+
+payroll:
+  kafka:
+    enabled: ${PAYROLL_KAFKA_ENABLED:true}
+
+topics:
+  payslip-generated: ${TOPIC_PAYSLIP_GENERATED:payslip.generated}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
