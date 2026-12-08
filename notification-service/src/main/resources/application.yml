@@ -1,0 +1,34 @@
+server:
+  port: ${SERVER_PORT:8086}
+
+spring:
+  application:
+    name: notification-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:notification-service}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      auto-startup: ${NOTIFICATION_KAFKA_AUTO_STARTUP:true}
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    service-url:
+      defaultZone: ${EUREKA_URI:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+topics:
+  employee-created: ${TOPIC_EMPLOYEE_CREATED:employee.created}
+  leave-decision: ${TOPIC_LEAVE_DECISION:leave.decision}
+  payslip-generated: ${TOPIC_PAYSLIP_GENERATED:payslip.generated}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

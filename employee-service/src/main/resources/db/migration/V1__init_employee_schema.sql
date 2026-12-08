@@ -1,0 +1,43 @@
+CREATE TABLE departments (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    name VARCHAR(100) NOT NULL,
+    code VARCHAR(10) NOT NULL,
+    description VARCHAR(255) NULL,
+    cost_center VARCHAR(30) NULL,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    created_by VARCHAR(50) NOT NULL DEFAULT 'SYSTEM',
+    updated_by VARCHAR(50) NOT NULL DEFAULT 'SYSTEM',
+    CONSTRAINT pk_departments PRIMARY KEY (id),
+    CONSTRAINT uk_departments_name UNIQUE (name),
+    CONSTRAINT uk_departments_code UNIQUE (code)
+);
+
+CREATE TABLE employees (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    employee_code VARCHAR(30) NULL,
+    username VARCHAR(50) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    email VARCHAR(150) NOT NULL,
+    phone VARCHAR(30) NULL,
+    job_title VARCHAR(100) NULL,
+    password_hash VARCHAR(100) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'ROLE_EMPLOYEE',
+    employment_type VARCHAR(20) NOT NULL DEFAULT 'FULL_TIME',
+    employment_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    token_version INT NOT NULL DEFAULT 0,
+    hire_date DATE NOT NULL,
+    termination_date DATE NULL,
+    department_id BIGINT NULL,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    created_by VARCHAR(50) NOT NULL DEFAULT 'SYSTEM',
+    updated_by VARCHAR(50) NOT NULL DEFAULT 'SYSTEM',
+    CONSTRAINT pk_employees PRIMARY KEY (id),
+    CONSTRAINT uk_employees_employee_code UNIQUE (employee_code),
+    CONSTRAINT uk_employees_username UNIQUE (username),
+    CONSTRAINT uk_employees_email UNIQUE (email),
+    CONSTRAINT fk_employees_department FOREIGN KEY (department_id) REFERENCES departments (id)
+);
