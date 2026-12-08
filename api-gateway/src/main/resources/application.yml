@@ -1,0 +1,99 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  cloud:
+    gateway:
+      routes:
+        # Phase 1: Extracted Auth & Admin Service
+        - id: auth-service-auth
+          uri: ${AUTH_SERVICE_URI:lb://auth-service}
+          predicates:
+            - Path=/api/auth/**
+          filters:
+            - StripPrefix=1
+
+        - id: auth-service-admins
+          uri: ${AUTH_SERVICE_URI:lb://auth-service}
+          predicates:
+            - Path=/api/admins/**
+          filters:
+            - StripPrefix=1
+
+        # Strangler Fig: Keep salary-structure endpoints on monolith until Phase 4 payroll-service extraction
+        - id: monolith-salary-structure
+          uri: ${MONOLITH_URI:http://localhost:8089}
+          predicates:
+            - Path=/api/employees/*/salary-structure
+
+        # Phase 2: Extracted Employee & Department Service
+        - id: employee-service-employees
+          uri: ${EMPLOYEE_SERVICE_URI:lb://employee-service}
+          predicates:
+            - Path=/api/employees/**
+          filters:
+            - StripPrefix=1
+
+        - id: employee-service-departments
+          uri: ${EMPLOYEE_SERVICE_URI:lb://employee-service}
+          predicates:
+            - Path=/api/departments/**
+          filters:
+            - StripPrefix=1
+
+        # Phase 3: Extracted Attendance & Leave Services
+        - id: attendance-service-attendance
+          uri: ${ATTENDANCE_SERVICE_URI:lb://attendance-service}
+          predicates:
+            - Path=/api/attendance/**
+          filters:
+            - StripPrefix=1
+
+        - id: attendance-service-holidays
+          uri: ${ATTENDANCE_SERVICE_URI:lb://attendance-service}
+          predicates:
+            - Path=/api/holidays/**
+          filters:
+            - StripPrefix=1
+
+        - id: leave-service-leaves
+          uri: ${LEAVE_SERVICE_URI:lb://leave-service}
+          predicates:
+            - Path=/api/leaves/**
+          filters:
+            - StripPrefix=1
+
+        # Strangler Fig: Remaining endpoints route to monolith until Phase 4 extracts payroll-service
+        - id: monolith-fallback
+          uri: ${MONOLITH_URI:http://localhost:8089}
+          predicates:
+            - Path=/api/payroll/**
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    service-url:
+      defaultZone: ${EUREKA_URI:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
+    issuer: ${JWT_ISSUER:employee-management}
+
+gateway:
+  redis:
+    token-check-enabled: ${GATEWAY_REDIS_TOKEN_CHECK:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway

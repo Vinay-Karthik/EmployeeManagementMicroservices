@@ -1,0 +1,52 @@
+server:
+  port: ${SERVER_PORT:8083}
+
+spring:
+  application:
+    name: attendance-service
+  datasource:
+    url: ${ATTENDANCE_DB_URL:jdbc:mysql://localhost:3306/attendance_db?createDatabaseIfNotExist=true}
+    username: ${ATTENDANCE_DB_USERNAME:root}
+    password: ${ATTENDANCE_DB_PASSWORD:123456}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    service-url:
+      defaultZone: ${EUREKA_URI:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
+    issuer: ${JWT_ISSUER:employee-management}
+
+attendance:
+  late-threshold: ${ATTENDANCE_LATE_THRESHOLD:09:00:00}
+  standard-work-minutes: ${ATTENDANCE_STANDARD_WORK_MINUTES:480}
+  half-day-threshold-minutes: ${ATTENDANCE_HALF_DAY_THRESHOLD_MINUTES:240}
+  absent-mark-cron: ${ATTENDANCE_ABSENT_MARK_CRON:0 5 23 * * MON-FRI}
+  scheduler:
+    enabled: ${ATTENDANCE_SCHEDULER_ENABLED:true}
+
+clients:
+  employee-service:
+    base-url: ${EMPLOYEE_SERVICE_URL:http://employee-service}
+  leave-service:
+    enabled: ${LEAVE_CLIENT_ENABLED:true}
+    base-url: ${LEAVE_SERVICE_URL:http://leave-service}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

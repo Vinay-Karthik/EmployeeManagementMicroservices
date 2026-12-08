@@ -1,0 +1,11 @@
+package org.example.attendance.entity;
+
+public enum AttendanceStatus {
+    PRESENT,
+    LATE,
+    HALF_DAY,
+    ABSENT,
+    ON_LEAVE,
+    HOLIDAY,
+    WEEKEND
+}
