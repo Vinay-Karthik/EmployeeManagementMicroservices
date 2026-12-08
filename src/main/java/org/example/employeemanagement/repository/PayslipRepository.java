@@ -15,43 +15,24 @@ public interface PayslipRepository extends JpaRepository<Payslip, Long> {
 
     Optional<Payslip> findByEmployeeIdAndPayYearAndPayMonth(Long employeeId, int payYear, int payMonth);
 
-    @Query(
-            value = """
-                    SELECT p FROM Payslip p
-                    JOIN FETCH p.employee e
-                    LEFT JOIN FETCH e.department
-                    WHERE e.id = :employeeId
-                      AND (:year IS NULL OR p.payYear = :year)
-                      AND (:month IS NULL OR p.payMonth = :month)
-                    """,
-            countQuery = """
-                    SELECT COUNT(p) FROM Payslip p
-                    WHERE p.employee.id = :employeeId
-                      AND (:year IS NULL OR p.payYear = :year)
-                      AND (:month IS NULL OR p.payMonth = :month)
-                    """
-    )
-    Page<Payslip> findByEmployeeIdWithDetails(
+    @Query("""
+            SELECT p FROM Payslip p
+            WHERE p.employeeId = :employeeId
+              AND (:year IS NULL OR p.payYear = :year)
+              AND (:month IS NULL OR p.payMonth = :month)
+            """)
+    Page<Payslip> findByEmployeeIdFiltered(
             @Param("employeeId") Long employeeId,
             @Param("year") Integer year,
             @Param("month") Integer month,
             Pageable pageable);
 
-    @Query(
-            value = """
-                    SELECT p FROM Payslip p
-                    JOIN FETCH p.employee e
-                    LEFT JOIN FETCH e.department
-                    WHERE (:year IS NULL OR p.payYear = :year)
-                      AND (:month IS NULL OR p.payMonth = :month)
-                    """,
-            countQuery = """
-                    SELECT COUNT(p) FROM Payslip p
-                    WHERE (:year IS NULL OR p.payYear = :year)
-                      AND (:month IS NULL OR p.payMonth = :month)
-                    """
-    )
-    Page<Payslip> findAllWithDetails(
+    @Query("""
+            SELECT p FROM Payslip p
+            WHERE (:year IS NULL OR p.payYear = :year)
+              AND (:month IS NULL OR p.payMonth = :month)
+            """)
+    Page<Payslip> findAllFiltered(
             @Param("year") Integer year,
             @Param("month") Integer month,
             Pageable pageable);

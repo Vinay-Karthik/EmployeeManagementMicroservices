@@ -31,12 +31,18 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long> {
     @Query("SELECT e FROM Employee e LEFT JOIN FETCH e.department WHERE e.id = :id")
     Optional<Employee> findByIdWithDetails(@Param("id") Long id);
 
+    @Query("SELECT e FROM Employee e LEFT JOIN FETCH e.department WHERE e.id IN :ids")
+    List<Employee> findAllWithDepartmentByIdIn(@Param("ids") Collection<Long> ids);
+
+    @Query("SELECT e FROM Employee e LEFT JOIN FETCH e.department")
+    List<Employee> findAllWithDepartment();
+
     @Query(
             value = "SELECT e FROM Employee e LEFT JOIN FETCH e.department WHERE e.department.id = :departmentId",
             countQuery = "SELECT COUNT(e) FROM Employee e WHERE e.department.id = :departmentId")
     Page<Employee> findByDepartmentIdWithDetails(@Param("departmentId") Long departmentId, Pageable pageable);
 
-    @Query("SELECT e FROM Employee e WHERE e.enabled = true AND e.employmentStatus = :status "
+    @Query("SELECT e FROM Employee e LEFT JOIN FETCH e.department WHERE e.enabled = true AND e.employmentStatus = :status "
             + "AND e.hireDate <= :date AND (e.terminationDate IS NULL OR e.terminationDate >= :date)")
     List<Employee> findActiveEmployeesOnDate(@Param("status") EmploymentStatus status, @Param("date") LocalDate date);
 

@@ -15,16 +15,14 @@ import java.time.LocalDate;
 @NoArgsConstructor
 @AllArgsConstructor
 @SuperBuilder
-@ToString(exclude = {"employee", "approver", "approverAdmin"})
 public class LeaveRequest extends AuditableEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "employee_id", nullable = false)
-    private Employee employee;
+    @Column(name = "employee_id", nullable = false)
+    private Long employeeId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "leave_type", nullable = false, length = 30)
@@ -50,13 +48,11 @@ public class LeaveRequest extends AuditableEntity {
     @Column(name = "status", nullable = false, length = 20)
     private LeaveStatus status;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "approver_id")
-    private Employee approver;
+    @Column(name = "approver_id")
+    private Long approverId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "approver_admin_id")
-    private Admin approverAdmin;
+    @Column(name = "approver_admin_id")
+    private Long approverAdminId;
 
     @Column(name = "decision_notes", length = 500)
     private String decisionNotes;

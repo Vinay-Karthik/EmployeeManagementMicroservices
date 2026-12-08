@@ -6,8 +6,13 @@ import org.example.employeemanagement.entity.*;
 import org.example.employeemanagement.event.EmployeeCreatedEvent;
 import org.example.employeemanagement.exception.DuplicateResourceException;
 import org.example.employeemanagement.exception.ResourceNotFoundException;
+import org.example.employeemanagement.gateway.AdminGateway;
+import org.example.employeemanagement.gateway.AttendanceGateway;
+import org.example.employeemanagement.gateway.LeaveGateway;
+import org.example.employeemanagement.gateway.PayrollGateway;
 import org.example.employeemanagement.mapper.EmployeeMapper;
-import org.example.employeemanagement.repository.*;
+import org.example.employeemanagement.repository.DepartmentRepository;
+import org.example.employeemanagement.repository.EmployeeRepository;
 import org.example.employeemanagement.security.EmployeeUserDetails;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
@@ -28,13 +33,11 @@ import java.util.Locale;
 public class EmployeeService {
 
     private final EmployeeRepository employeeRepository;
-    private final AdminRepository adminRepository;
     private final DepartmentRepository departmentRepository;
-    private final AttendanceRepository attendanceRepository;
-    private final LeaveRequestRepository leaveRequestRepository;
-    private final LeaveBalanceRepository leaveBalanceRepository;
-    private final SalaryStructureRepository salaryStructureRepository;
-    private final PayslipRepository payslipRepository;
+    private final AdminGateway adminGateway;
+    private final AttendanceGateway attendanceGateway;
+    private final LeaveGateway leaveGateway;
+    private final PayrollGateway payrollGateway;
     private final PasswordEncoder passwordEncoder;
     private final ApplicationEventPublisher eventPublisher;
     private final EmployeeMapper employeeMapper;
@@ -57,17 +60,17 @@ public class EmployeeService {
         return employeeMapper.toDto(employee);
     }
 
-    @CacheEvict(cacheNames = "departments",allEntries = true)
+    @CacheEvict(cacheNames = "departments", allEntries = true)
     @Transactional
     public EmployeeDto create(CreateEmployeeRequest request) {
         String username = request.getUsername().trim();
         String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
         String employeeCode = normalizeCode(request.getEmployeeCode());
 
-        if (employeeRepository.existsByUsername(username) || adminRepository.existsByUsername(username)) {
+        if (employeeRepository.existsByUsername(username) || adminGateway.existsByUsername(username)) {
             throw new DuplicateResourceException("Username is already taken");
         }
-        if (employeeRepository.existsByEmailIgnoreCase(email) || adminRepository.existsByEmailIgnoreCase(email)) {
+        if (employeeRepository.existsByEmailIgnoreCase(email) || adminGateway.existsByEmailIgnoreCase(email)) {
             throw new DuplicateResourceException("Employee email already exists: " + email);
         }
         if (employeeCode != null && employeeRepository.existsByEmployeeCodeIgnoreCase(employeeCode)) {
@@ -144,7 +147,7 @@ public class EmployeeService {
 
         String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
         if (employeeRepository.existsByEmailIgnoreCaseAndIdNot(email, id)
-                || adminRepository.existsByEmailIgnoreCase(email)) {
+                || adminGateway.existsByEmailIgnoreCase(email)) {
             throw new DuplicateResourceException("Employee email already exists: " + email);
         }
 
@@ -224,7 +227,7 @@ public class EmployeeService {
 
         String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
         if (employeeRepository.existsByEmailIgnoreCaseAndIdNot(email, e.getId())
-                || adminRepository.existsByEmailIgnoreCase(email)) {
+                || adminGateway.existsByEmailIgnoreCase(email)) {
             throw new DuplicateResourceException("Employee email already exists: " + email);
         }
 
@@ -261,17 +264,17 @@ public class EmployeeService {
         if (!employeeRepository.existsById(id)) {
             throw new ResourceNotFoundException("Employee", "id", id);
         }
-        if (attendanceRepository.existsByEmployeeId(id)) {
+        if (attendanceGateway.existsByEmployeeId(id)) {
             throw new IllegalStateException("Cannot delete employee with attendance records");
         }
-        if (leaveRequestRepository.existsByEmployeeId(id) || leaveRequestRepository.existsByApproverId(id)) {
+        if (leaveGateway.hasLeaveRequestsForEmployee(id)) {
             throw new IllegalStateException("Cannot delete employee with leave requests");
         }
-        if (payslipRepository.existsByEmployeeId(id)) {
+        if (payrollGateway.existsPayslipByEmployeeId(id)) {
             throw new IllegalStateException("Cannot delete employee with payroll payslips");
         }
-        salaryStructureRepository.deleteByEmployeeId(id);
-        leaveBalanceRepository.deleteByEmployeeId(id);
+        payrollGateway.deleteSalaryStructureByEmployeeId(id);
+        leaveGateway.deleteBalancesByEmployeeId(id);
         employeeRepository.deleteById(id);
     }
 

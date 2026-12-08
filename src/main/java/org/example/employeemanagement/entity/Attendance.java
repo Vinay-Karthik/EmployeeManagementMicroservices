@@ -20,16 +20,14 @@ import java.time.LocalTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @SuperBuilder
-@ToString(exclude = "employee")
 public class Attendance extends AuditableEntity {
 
    @Id
    @GeneratedValue(strategy = GenerationType.IDENTITY)
    private Long id;
 
-   @ManyToOne(fetch = FetchType.LAZY, optional = false)
-   @JoinColumn(name = "employee_id", nullable = false)
-   private Employee employee;
+   @Column(name = "employee_id", nullable = false)
+   private Long employeeId;
 
    @Column(name = "attendance_date", nullable = false)
    private LocalDate date;

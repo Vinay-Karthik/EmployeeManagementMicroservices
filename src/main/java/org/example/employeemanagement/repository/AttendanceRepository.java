@@ -17,32 +17,18 @@ import java.util.Set;
 @Repository
 public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
 
-   Optional<Attendance> findByEmployeeIdAndDate(Long employeeId, LocalDate date);
+    Optional<Attendance> findByEmployeeIdAndDate(Long employeeId, LocalDate date);
 
-   @Query("SELECT a FROM Attendance a LEFT JOIN FETCH a.employee e LEFT JOIN FETCH e.department WHERE e.id = :employeeId AND a.date = :date")
-   Optional<Attendance> findByEmployeeIdAndDateWithDetails(@Param("employeeId") Long employeeId, @Param("date") LocalDate date);
+    Page<Attendance> findByEmployeeId(Long employeeId, Pageable pageable);
 
-   @Query(
-           value = "SELECT a FROM Attendance a LEFT JOIN FETCH a.employee e LEFT JOIN FETCH e.department WHERE e.id = :employeeId",
-           countQuery = "SELECT COUNT(a) FROM Attendance a WHERE a.employee.id = :employeeId")
-   Page<Attendance> findByEmployeeIdWithDetails(@Param("employeeId") Long employeeId, Pageable pageable);
+    List<Attendance> findByDateBetween(LocalDate from, LocalDate to);
 
-   @Query(
-           value = "SELECT a FROM Attendance a LEFT JOIN FETCH a.employee e LEFT JOIN FETCH e.department",
-           countQuery = "SELECT COUNT(a) FROM Attendance a")
-   Page<Attendance> findAllWithDetails(Pageable pageable);
+    List<Attendance> findByEmployeeIdAndDateBetween(Long employeeId, LocalDate from, LocalDate to);
 
-   @Query("SELECT a FROM Attendance a LEFT JOIN FETCH a.employee e LEFT JOIN FETCH e.department WHERE a.id = :id")
-   Optional<Attendance> findByIdWithDetails(@Param("id") Long id);
+    List<Attendance> findByEmployeeIdAndDateBetweenAndStatus(Long employeeId, LocalDate from, LocalDate to, AttendanceStatus status);
 
-   List<Attendance> findByDateBetween(LocalDate from, LocalDate to);
+    @Query("SELECT a.employeeId FROM Attendance a WHERE a.date = :date")
+    Set<Long> findEmployeeIdsByDate(@Param("date") LocalDate date);
 
-   List<Attendance> findByEmployeeIdAndDateBetween(Long employeeId, LocalDate from, LocalDate to);
-
-   List<Attendance> findByEmployeeIdAndDateBetweenAndStatus(Long employeeId, LocalDate from, LocalDate to, AttendanceStatus status);
-
-   @Query("SELECT a.employee.id FROM Attendance a WHERE a.date = :date")
-   Set<Long> findEmployeeIdsByDate(@Param("date") LocalDate date);
-
-   boolean existsByEmployeeId(Long employeeId);
+    boolean existsByEmployeeId(Long employeeId);
 }

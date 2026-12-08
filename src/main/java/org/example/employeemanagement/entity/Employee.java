@@ -5,8 +5,6 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
 
 @Entity
 @Table(name = "employees")
@@ -15,7 +13,7 @@ import java.util.List;
 @AllArgsConstructor
 @NoArgsConstructor
 @SuperBuilder
-@ToString(exclude = {"password", "department", "attendances"})
+@ToString(exclude = {"password", "department"})
 public class Employee extends AuditableEntity {
 
     @Id
@@ -75,10 +73,6 @@ public class Employee extends AuditableEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "department_id")
     private Department department;
-
-    @OneToMany(mappedBy = "employee", fetch = FetchType.LAZY)
-    @Builder.Default
-    private List<Attendance> attendances = new ArrayList<>();
 
     @Override
     public boolean equals(Object o) {

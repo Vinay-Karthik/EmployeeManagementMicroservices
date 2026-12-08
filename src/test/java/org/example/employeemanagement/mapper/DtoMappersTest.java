@@ -7,7 +7,9 @@ import org.example.employeemanagement.entity.Attendance;
 import org.example.employeemanagement.entity.AttendanceStatus;
 import org.example.employeemanagement.entity.Department;
 import org.example.employeemanagement.entity.Employee;
+import org.example.employeemanagement.entity.EmploymentStatus;
 import org.example.employeemanagement.entity.Role;
+import org.example.employeemanagement.gateway.EmployeeSummary;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 
@@ -69,26 +71,32 @@ class DtoMappersTest {
 
     @Test
     void attendanceMapperMapsToDtoWithEmployeeAndDepartment() {
-        Department dept = Department.builder().id(2L).name("Finance").code("FIN").build();
-        Employee emp = Employee.builder()
-                .id(7L)
-                .username("bob")
-                .name("Bob")
-                .email("bob@example.com")
-                .role(Role.ROLE_EMPLOYEE)
-                .department(dept)
-                .build();
+        EmployeeSummary emp = new EmployeeSummary(
+                7L,
+                "EMP-00007",
+                "bob",
+                "Bob",
+                "bob@example.com",
+                true,
+                EmploymentStatus.ACTIVE,
+                LocalDate.of(2025, 1, 1),
+                null,
+                2L,
+                "Finance",
+                "FIN",
+                Role.ROLE_EMPLOYEE
+        );
 
         Attendance attendance = Attendance.builder()
                 .id(99L)
-                .employee(emp)
+                .employeeId(7L)
                 .date(LocalDate.of(2026, 3, 1))
                 .checkIn(LocalTime.of(9, 15))
                 .checkOut(LocalTime.of(17, 30))
                 .status(AttendanceStatus.LATE)
                 .build();
 
-        AttendanceDto dto = attendanceMapper.toDto(attendance);
+        AttendanceDto dto = attendanceMapper.toDto(attendance, emp);
         assertEquals(99L, dto.getAttendance_id());
         assertEquals(7L, dto.getEmployeeId());
         assertEquals("Bob", dto.getEmployeeName());

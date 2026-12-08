@@ -6,9 +6,9 @@ import org.example.employeemanagement.dto.UpdateAdminProfileRequest;
 import org.example.employeemanagement.entity.Admin;
 import org.example.employeemanagement.exception.DuplicateResourceException;
 import org.example.employeemanagement.exception.ResourceNotFoundException;
+import org.example.employeemanagement.gateway.EmployeeGateway;
 import org.example.employeemanagement.mapper.AdminMapper;
 import org.example.employeemanagement.repository.AdminRepository;
-import org.example.employeemanagement.repository.EmployeeRepository;
 import org.example.employeemanagement.security.EmployeeUserDetails;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.domain.Page;
@@ -24,7 +24,7 @@ import java.util.Locale;
 public class AdminService {
 
     private final AdminRepository adminRepository;
-    private final EmployeeRepository employeeRepository;
+    private final EmployeeGateway employeeGateway;
     private final AdminMapper adminMapper;
 
     @Transactional(readOnly = true)
@@ -44,8 +44,8 @@ public class AdminService {
         Admin admin = adminRepository.findById(currentUser.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Admin", "id", currentUser.getId()));
 
-        String email = request.getEmail().trim().toLowerCase();
-        if (adminRepository.existsByEmailIgnoreCase(email) || employeeRepository.existsByEmailIgnoreCase(email)) {
+        String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
+        if (adminRepository.existsByEmailIgnoreCase(email) || employeeGateway.existsByEmailIgnoreCase(email)) {
             throw new DuplicateResourceException("Email is already registered: " + email);
         }
         admin.setName(request.getName().trim());

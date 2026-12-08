@@ -1,6 +1,7 @@
 package org.example.employeemanagement.service;
 
-import org.example.employeemanagement.entity.*;
+import org.example.employeemanagement.entity.Payslip;
+import org.example.employeemanagement.entity.SalaryStructure;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -31,7 +32,7 @@ public class PayrollCalculator {
     }
 
     public Payslip calculatePayslip(
-            Employee employee,
+            Long employeeId,
             SalaryStructure salary,
             int year,
             int month,
@@ -44,7 +45,7 @@ public class PayrollCalculator {
             String generatedBy) {
 
         Payslip payslip = Payslip.builder()
-                .employee(employee)
+                .employeeId(employeeId)
                 .payYear(year)
                 .payMonth(month)
                 .build();

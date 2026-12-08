@@ -7,14 +7,17 @@ import org.example.employeemanagement.dto.CheckInRequest;
 import org.example.employeemanagement.dto.CheckOutRequest;
 import org.example.employeemanagement.dto.ManualAttendanceRequest;
 import org.example.employeemanagement.dto.UpdateAttendanceRequest;
-import org.example.employeemanagement.entity.*;
+import org.example.employeemanagement.entity.Attendance;
+import org.example.employeemanagement.entity.AttendanceStatus;
+import org.example.employeemanagement.entity.Role;
 import org.example.employeemanagement.exception.DuplicateResourceException;
 import org.example.employeemanagement.exception.ResourceNotFoundException;
+import org.example.employeemanagement.gateway.EmployeeGateway;
+import org.example.employeemanagement.gateway.EmployeeSummary;
+import org.example.employeemanagement.gateway.HolidayGateway;
+import org.example.employeemanagement.gateway.LeaveGateway;
 import org.example.employeemanagement.mapper.AttendanceMapper;
 import org.example.employeemanagement.repository.AttendanceRepository;
-import org.example.employeemanagement.repository.EmployeeRepository;
-import org.example.employeemanagement.repository.HolidayRepository;
-import org.example.employeemanagement.repository.LeaveRequestRepository;
 import org.example.employeemanagement.security.EmployeeUserDetails;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -30,6 +33,7 @@ import java.time.LocalTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -38,309 +42,322 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AttendanceService {
 
-   private final AttendanceRepository attendanceRepository;
-   private final EmployeeRepository employeeRepository;
-   private final HolidayRepository holidayRepository;
-   private final LeaveRequestRepository leaveRequestRepository;
-   private final AttendanceMapper attendanceMapper;
+    private final AttendanceRepository attendanceRepository;
+    private final EmployeeGateway employeeGateway;
+    private final HolidayGateway holidayGateway;
+    private final LeaveGateway leaveGateway;
+    private final AttendanceMapper attendanceMapper;
 
-   @Value("${attendance.late-threshold:09:00:00}")
-   private LocalTime lateThreshold;
+    @Value("${attendance.late-threshold:09:00:00}")
+    private LocalTime lateThreshold;
 
-   @Value("${attendance.standard-work-minutes:480}")
-   private int standardWorkMinutes;
+    @Value("${attendance.standard-work-minutes:480}")
+    private int standardWorkMinutes;
 
-   @Value("${attendance.half-day-threshold-minutes:240}")
-   private int halfDayThresholdMinutes;
+    @Value("${attendance.half-day-threshold-minutes:240}")
+    private int halfDayThresholdMinutes;
 
-   @Transactional(readOnly = true)
-   public Page<AttendanceDto> getAll(Pageable pageable, EmployeeUserDetails currentUser) {
-      if (currentUser.getRole() == Role.ROLE_ADMIN) {
-         return attendanceRepository.findAllWithDetails(pageable).map(attendanceMapper::toDto);
-      }
-      return attendanceRepository.findByEmployeeIdWithDetails(currentUser.getId(), pageable).map(attendanceMapper::toDto);
-   }
+    @Transactional(readOnly = true)
+    public Page<AttendanceDto> getAll(Pageable pageable, EmployeeUserDetails currentUser) {
+        Page<Attendance> page;
+        if (currentUser.getRole() == Role.ROLE_ADMIN) {
+            page = attendanceRepository.findAll(pageable);
+        } else {
+            page = attendanceRepository.findByEmployeeId(currentUser.getId(), pageable);
+        }
+        return mapPageWithEmployees(page);
+    }
 
-   @Transactional(readOnly = true)
-   public Page<AttendanceDto> getByEmployee(Long employeeId, Pageable pageable, EmployeeUserDetails currentUser) {
-      Employee emp = employeeRepository.findById(employeeId)
-              .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", employeeId));
-      checkEmployeeAccess(emp, currentUser);
-      return attendanceRepository.findByEmployeeIdWithDetails(employeeId, pageable).map(attendanceMapper::toDto);
-   }
+    @Transactional(readOnly = true)
+    public Page<AttendanceDto> getByEmployee(Long employeeId, Pageable pageable, EmployeeUserDetails currentUser) {
+        EmployeeSummary emp = employeeGateway.findById(employeeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", employeeId));
+        checkEmployeeAccess(emp.id(), currentUser);
+        return attendanceRepository.findByEmployeeId(employeeId, pageable)
+                .map(a -> attendanceMapper.toDto(a, emp));
+    }
 
-   @Transactional(readOnly = true)
-   public AttendanceDto getById(Long id, EmployeeUserDetails currentUser) {
-      Attendance attendance = attendanceRepository.findByIdWithDetails(id)
-              .orElseThrow(() -> new ResourceNotFoundException("Attendance", "id", id));
-      checkEmployeeAccess(attendance.getEmployee(), currentUser);
-      return attendanceMapper.toDto(attendance);
-   }
+    @Transactional(readOnly = true)
+    public AttendanceDto getById(Long id, EmployeeUserDetails currentUser) {
+        Attendance attendance = attendanceRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Attendance", "id", id));
+        checkEmployeeAccess(attendance.getEmployeeId(), currentUser);
+        EmployeeSummary emp = employeeGateway.findById(attendance.getEmployeeId()).orElse(null);
+        return attendanceMapper.toDto(attendance, emp);
+    }
 
-   @Transactional(readOnly = true)
-   public AttendanceSummaryDto getSummary(
-           Long employeeId,
-           Integer year,
-           Integer month,
-           EmployeeUserDetails currentUser) {
-      Employee emp = employeeRepository.findById(employeeId)
-              .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", employeeId));
-      checkEmployeeAccess(emp, currentUser);
+    @Transactional(readOnly = true)
+    public AttendanceSummaryDto getSummary(
+            Long employeeId,
+            Integer year,
+            Integer month,
+            EmployeeUserDetails currentUser) {
+        EmployeeSummary emp = employeeGateway.findById(employeeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", employeeId));
+        checkEmployeeAccess(emp.id(), currentUser);
 
-      LocalDate now = LocalDate.now();
-      int targetYear = now.getYear();
-      if (year != null) {
-         targetYear = year;
-      }
-      int targetMonth = now.getMonthValue();
-      if (month != null) {
-         targetMonth = month;
-      }
+        LocalDate now = LocalDate.now();
+        int targetYear = now.getYear();
+        if (year != null) {
+            targetYear = year;
+        }
+        int targetMonth = now.getMonthValue();
+        if (month != null) {
+            targetMonth = month;
+        }
 
-      YearMonth ym = YearMonth.of(targetYear, targetMonth);
-      LocalDate start = ym.atDay(1);
-      LocalDate end = ym.atEndOfMonth();
+        YearMonth ym = YearMonth.of(targetYear, targetMonth);
+        LocalDate start = ym.atDay(1);
+        LocalDate end = ym.atEndOfMonth();
 
-      Set<LocalDate> holidayDates = holidayRepository.findByHolidayDateBetween(start, end).stream()
-              .map(Holiday::getHolidayDate)
-              .collect(Collectors.toSet());
+        Set<LocalDate> holidayDates = holidayGateway.findHolidayDatesBetween(start, end);
 
-      int workingDaysInMonth = 0;
-      for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
-         DayOfWeek dow = d.getDayOfWeek();
-         if (dow != DayOfWeek.SATURDAY && dow != DayOfWeek.SUNDAY && !holidayDates.contains(d)) {
-            workingDaysInMonth++;
-         }
-      }
-
-      List<Attendance> records = attendanceRepository.findByEmployeeIdAndDateBetween(employeeId, start, end);
-
-      long presentDays = 0;
-      long lateDays = 0;
-      long halfDays = 0;
-      long absentDays = 0;
-      long onLeaveDays = 0;
-      long holidayDays = 0;
-      long totalWorkMinutes = 0;
-      long totalOvertimeMinutes = 0;
-
-      for (Attendance record : records) {
-         switch (record.getStatus()) {
-            case PRESENT -> presentDays++;
-            case LATE -> lateDays++;
-            case HALF_DAY -> halfDays++;
-            case ABSENT -> absentDays++;
-            case ON_LEAVE -> onLeaveDays++;
-            case HOLIDAY -> holidayDays++;
-            case WEEKEND -> {
+        int workingDaysInMonth = 0;
+        for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
+            DayOfWeek dow = d.getDayOfWeek();
+            if (dow != DayOfWeek.SATURDAY && dow != DayOfWeek.SUNDAY && !holidayDates.contains(d)) {
+                workingDaysInMonth++;
             }
-         }
-         if (record.getWorkMinutes() != null) {
-            totalWorkMinutes += record.getWorkMinutes();
-         }
-         if (record.getOvertimeMinutes() != null) {
-            totalOvertimeMinutes += record.getOvertimeMinutes();
-         }
-      }
+        }
 
-      return AttendanceSummaryDto.builder()
-              .employeeId(emp.getId())
-              .employeeCode(emp.getEmployeeCode())
-              .employeeName(emp.getName())
-              .year(targetYear)
-              .month(targetMonth)
-              .workingDaysInMonth(workingDaysInMonth)
-              .presentDays(presentDays)
-              .lateDays(lateDays)
-              .halfDays(halfDays)
-              .absentDays(absentDays)
-              .onLeaveDays(onLeaveDays)
-              .holidayDays(holidayDays)
-              .totalWorkMinutes(totalWorkMinutes)
-              .totalOvertimeMinutes(totalOvertimeMinutes)
-              .build();
-   }
+        List<Attendance> records = attendanceRepository.findByEmployeeIdAndDateBetween(employeeId, start, end);
 
-   public AttendanceDto checkIn(CheckInRequest req, EmployeeUserDetails currentUser) {
-      Employee emp = employeeRepository.findByIdWithDetails(req.getEmployeeId())
-              .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", req.getEmployeeId()));
-      checkEmployeeAccess(emp, currentUser);
+        long presentDays = 0;
+        long lateDays = 0;
+        long halfDays = 0;
+        long absentDays = 0;
+        long onLeaveDays = 0;
+        long holidayDays = 0;
+        long totalWorkMinutes = 0;
+        long totalOvertimeMinutes = 0;
 
-      if (!emp.isEnabled() || emp.getEmploymentStatus() == EmploymentStatus.TERMINATED) {
-         throw new IllegalStateException("Cannot record attendance for a terminated or disabled employee");
-      }
+        for (Attendance record : records) {
+            switch (record.getStatus()) {
+                case PRESENT -> presentDays++;
+                case LATE -> lateDays++;
+                case HALF_DAY -> halfDays++;
+                case ABSENT -> absentDays++;
+                case ON_LEAVE -> onLeaveDays++;
+                case HOLIDAY -> holidayDays++;
+                case WEEKEND -> {
+                }
+            }
+            if (record.getWorkMinutes() != null) {
+                totalWorkMinutes += record.getWorkMinutes();
+            }
+            if (record.getOvertimeMinutes() != null) {
+                totalOvertimeMinutes += record.getOvertimeMinutes();
+            }
+        }
 
-      if (attendanceRepository.findByEmployeeIdAndDate(emp.getId(), req.getDate()).isPresent()) {
-         throw new DuplicateResourceException("Attendance already recorded for employee on " + req.getDate());
-      }
+        return AttendanceSummaryDto.builder()
+                .employeeId(emp.id())
+                .employeeCode(emp.employeeCode())
+                .employeeName(emp.name())
+                .year(targetYear)
+                .month(targetMonth)
+                .workingDaysInMonth(workingDaysInMonth)
+                .presentDays(presentDays)
+                .lateDays(lateDays)
+                .halfDays(halfDays)
+                .absentDays(absentDays)
+                .onLeaveDays(onLeaveDays)
+                .holidayDays(holidayDays)
+                .totalWorkMinutes(totalWorkMinutes)
+                .totalOvertimeMinutes(totalOvertimeMinutes)
+                .build();
+    }
 
-      AttendanceStatus status = AttendanceStatus.PRESENT;
-      if (req.getCheckIn().isAfter(lateThreshold)) {
-         status = AttendanceStatus.LATE;
-      }
+    public AttendanceDto checkIn(CheckInRequest req, EmployeeUserDetails currentUser) {
+        EmployeeSummary emp = employeeGateway.findById(req.getEmployeeId())
+                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", req.getEmployeeId()));
+        checkEmployeeAccess(emp.id(), currentUser);
 
-      Attendance a = Attendance.builder()
-              .employee(emp)
-              .date(req.getDate())
-              .checkIn(req.getCheckIn())
-              .status(status)
-              .markedBy(currentUser.getUsername())
-              .build();
+        if (!emp.isActiveForWork()) {
+            throw new IllegalStateException("Cannot record attendance for a terminated or disabled employee");
+        }
 
-      return attendanceMapper.toDto(attendanceRepository.save(a));
-   }
+        if (attendanceRepository.findByEmployeeIdAndDate(emp.id(), req.getDate()).isPresent()) {
+            throw new DuplicateResourceException("Attendance already recorded for employee on " + req.getDate());
+        }
 
-   public AttendanceDto checkOut(CheckOutRequest req, EmployeeUserDetails currentUser) {
-      Employee emp = employeeRepository.findById(req.getEmployeeId())
-              .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", req.getEmployeeId()));
-      checkEmployeeAccess(emp, currentUser);
+        AttendanceStatus status = AttendanceStatus.PRESENT;
+        if (req.getCheckIn().isAfter(lateThreshold)) {
+            status = AttendanceStatus.LATE;
+        }
 
-      Attendance a = attendanceRepository.findByEmployeeIdAndDateWithDetails(req.getEmployeeId(), req.getDate())
-              .orElseThrow(() -> new ResourceNotFoundException(
-                      "Attendance not found for employee " + req.getEmployeeId() + " on " + req.getDate()));
+        Attendance a = Attendance.builder()
+                .employeeId(emp.id())
+                .date(req.getDate())
+                .checkIn(req.getCheckIn())
+                .status(status)
+                .markedBy(currentUser.getUsername())
+                .build();
 
-      if (a.getCheckOut() != null) {
-         throw new DuplicateResourceException("Employee has already checked out on " + req.getDate());
-      }
-      if (a.getCheckIn() != null && !req.getCheckOut().isAfter(a.getCheckIn())) {
-         throw new IllegalArgumentException("Check-out time must be after check-in time");
-      }
+        return attendanceMapper.toDto(attendanceRepository.save(a), emp);
+    }
 
-      a.setCheckOut(req.getCheckOut());
-      if (a.getCheckIn() != null) {
-         int workMinutes = (int) Duration.between(a.getCheckIn(), req.getCheckOut()).toMinutes();
-         int overtimeMinutes = Math.max(0, workMinutes - standardWorkMinutes);
-         a.setWorkMinutes(workMinutes);
-         a.setOvertimeMinutes(overtimeMinutes);
-         if (workMinutes < halfDayThresholdMinutes) {
-            a.setStatus(AttendanceStatus.HALF_DAY);
-         }
-      }
-      return attendanceMapper.toDto(attendanceRepository.save(a));
-   }
+    public AttendanceDto checkOut(CheckOutRequest req, EmployeeUserDetails currentUser) {
+        EmployeeSummary emp = employeeGateway.findById(req.getEmployeeId())
+                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", req.getEmployeeId()));
+        checkEmployeeAccess(emp.id(), currentUser);
 
-   public AttendanceDto createManual(ManualAttendanceRequest req, EmployeeUserDetails currentUser) {
-      validateTimeRange(req.getCheckIn(), req.getCheckOut());
+        Attendance a = attendanceRepository.findByEmployeeIdAndDate(req.getEmployeeId(), req.getDate())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Attendance not found for employee " + req.getEmployeeId() + " on " + req.getDate()));
 
-      Employee emp = employeeRepository.findByIdWithDetails(req.getEmployeeId())
-              .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", req.getEmployeeId()));
+        if (a.getCheckOut() != null) {
+            throw new DuplicateResourceException("Employee has already checked out on " + req.getDate());
+        }
+        if (a.getCheckIn() != null && !req.getCheckOut().isAfter(a.getCheckIn())) {
+            throw new IllegalArgumentException("Check-out time must be after check-in time");
+        }
 
-      if (attendanceRepository.findByEmployeeIdAndDate(emp.getId(), req.getDate()).isPresent()) {
-         throw new DuplicateResourceException("Attendance already recorded for employee on " + req.getDate());
-      }
+        a.setCheckOut(req.getCheckOut());
+        if (a.getCheckIn() != null) {
+            int workMinutes = (int) Duration.between(a.getCheckIn(), req.getCheckOut()).toMinutes();
+            int overtimeMinutes = Math.max(0, workMinutes - standardWorkMinutes);
+            a.setWorkMinutes(workMinutes);
+            a.setOvertimeMinutes(overtimeMinutes);
+            if (workMinutes < halfDayThresholdMinutes) {
+                a.setStatus(AttendanceStatus.HALF_DAY);
+            }
+        }
+        return attendanceMapper.toDto(attendanceRepository.save(a), emp);
+    }
 
-      Integer workMinutes = null;
-      Integer overtimeMinutes = null;
-      if (req.getCheckIn() != null && req.getCheckOut() != null) {
-         workMinutes = (int) Duration.between(req.getCheckIn(), req.getCheckOut()).toMinutes();
-         overtimeMinutes = Math.max(0, workMinutes - standardWorkMinutes);
-      }
+    public AttendanceDto createManual(ManualAttendanceRequest req, EmployeeUserDetails currentUser) {
+        validateTimeRange(req.getCheckIn(), req.getCheckOut());
 
-      Attendance a = Attendance.builder()
-              .employee(emp)
-              .date(req.getDate())
-              .checkIn(req.getCheckIn())
-              .checkOut(req.getCheckOut())
-              .status(req.getStatus())
-              .workMinutes(workMinutes)
-              .overtimeMinutes(overtimeMinutes)
-              .notes(trimToNull(req.getNotes()))
-              .markedBy(currentUser.getUsername())
-              .build();
+        EmployeeSummary emp = employeeGateway.findById(req.getEmployeeId())
+                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", req.getEmployeeId()));
 
-      return attendanceMapper.toDto(attendanceRepository.save(a));
-   }
+        if (attendanceRepository.findByEmployeeIdAndDate(emp.id(), req.getDate()).isPresent()) {
+            throw new DuplicateResourceException("Attendance already recorded for employee on " + req.getDate());
+        }
 
-   public AttendanceDto update(Long id, UpdateAttendanceRequest req, EmployeeUserDetails currentUser) {
-      validateTimeRange(req.getCheckIn(), req.getCheckOut());
+        Integer workMinutes = null;
+        Integer overtimeMinutes = null;
+        if (req.getCheckIn() != null && req.getCheckOut() != null) {
+            workMinutes = (int) Duration.between(req.getCheckIn(), req.getCheckOut()).toMinutes();
+            overtimeMinutes = Math.max(0, workMinutes - standardWorkMinutes);
+        }
 
-      Attendance a = attendanceRepository.findByIdWithDetails(id)
-              .orElseThrow(() -> new ResourceNotFoundException("Attendance", "id", id));
+        Attendance a = Attendance.builder()
+                .employeeId(emp.id())
+                .date(req.getDate())
+                .checkIn(req.getCheckIn())
+                .checkOut(req.getCheckOut())
+                .status(req.getStatus())
+                .workMinutes(workMinutes)
+                .overtimeMinutes(overtimeMinutes)
+                .notes(trimToNull(req.getNotes()))
+                .markedBy(currentUser.getUsername())
+                .build();
 
-      a.setCheckIn(req.getCheckIn());
-      a.setCheckOut(req.getCheckOut());
-      a.setStatus(req.getStatus());
-      a.setNotes(trimToNull(req.getNotes()));
-      a.setMarkedBy(currentUser.getUsername());
+        return attendanceMapper.toDto(attendanceRepository.save(a), emp);
+    }
 
-      if (req.getCheckIn() != null && req.getCheckOut() != null) {
-         int workMinutes = (int) Duration.between(req.getCheckIn(), req.getCheckOut()).toMinutes();
-         a.setWorkMinutes(workMinutes);
-         a.setOvertimeMinutes(Math.max(0, workMinutes - standardWorkMinutes));
-      } else {
-         a.setWorkMinutes(null);
-         a.setOvertimeMinutes(null);
-      }
+    public AttendanceDto update(Long id, UpdateAttendanceRequest req, EmployeeUserDetails currentUser) {
+        validateTimeRange(req.getCheckIn(), req.getCheckOut());
 
-      return attendanceMapper.toDto(attendanceRepository.save(a));
-   }
+        Attendance a = attendanceRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Attendance", "id", id));
 
-   public void delete(Long id) {
-      if (!attendanceRepository.existsById(id)) {
-         throw new ResourceNotFoundException("Attendance", "id", id);
-      }
-      attendanceRepository.deleteById(id);
-   }
+        a.setCheckIn(req.getCheckIn());
+        a.setCheckOut(req.getCheckOut());
+        a.setStatus(req.getStatus());
+        a.setNotes(trimToNull(req.getNotes()));
+        a.setMarkedBy(currentUser.getUsername());
 
-   public int markAbsentForDate(LocalDate date) {
-      DayOfWeek dow = date.getDayOfWeek();
-      if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) {
-         return 0;
-      }
-      if (holidayRepository.existsByHolidayDate(date)) {
-         return 0;
-      }
+        if (req.getCheckIn() != null && req.getCheckOut() != null) {
+            int workMinutes = (int) Duration.between(req.getCheckIn(), req.getCheckOut()).toMinutes();
+            a.setWorkMinutes(workMinutes);
+            a.setOvertimeMinutes(Math.max(0, workMinutes - standardWorkMinutes));
+        } else {
+            a.setWorkMinutes(null);
+            a.setOvertimeMinutes(null);
+        }
 
-      List<Employee> activeEmployees = employeeRepository.findActiveEmployeesOnDate(EmploymentStatus.ACTIVE, date);
-      if (activeEmployees.isEmpty()) {
-         return 0;
-      }
+        Attendance saved = attendanceRepository.save(a);
+        EmployeeSummary emp = employeeGateway.findById(saved.getEmployeeId()).orElse(null);
+        return attendanceMapper.toDto(saved, emp);
+    }
 
-      Set<Long> recordedEmployeeIds = attendanceRepository.findEmployeeIdsByDate(date);
-      Set<Long> approvedLeaveEmployeeIds = leaveRequestRepository.findEmployeeIdsWithStatusOnDate(LeaveStatus.APPROVED, date);
+    public void delete(Long id) {
+        if (!attendanceRepository.existsById(id)) {
+            throw new ResourceNotFoundException("Attendance", "id", id);
+        }
+        attendanceRepository.deleteById(id);
+    }
 
-      List<Attendance> toSave = new ArrayList<>();
-      for (Employee emp : activeEmployees) {
-         if (!recordedEmployeeIds.contains(emp.getId()) && !approvedLeaveEmployeeIds.contains(emp.getId())) {
-            toSave.add(Attendance.builder()
-                    .employee(emp)
-                    .date(date)
-                    .status(AttendanceStatus.ABSENT)
-                    .markedBy("SYSTEM")
-                    .build());
-         }
-      }
+    public int markAbsentForDate(LocalDate date) {
+        DayOfWeek dow = date.getDayOfWeek();
+        if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) {
+            return 0;
+        }
+        if (holidayGateway.existsByHolidayDate(date)) {
+            return 0;
+        }
 
-      if (toSave.isEmpty()) {
-         return 0;
-      }
-      attendanceRepository.saveAll(toSave);
-      return toSave.size();
-   }
+        List<EmployeeSummary> activeEmployees = employeeGateway.findActiveEmployeesOnDate(date);
+        if (activeEmployees.isEmpty()) {
+            return 0;
+        }
 
-   private void validateTimeRange(LocalTime checkIn, LocalTime checkOut) {
-      if (checkOut != null && checkIn == null) {
-         throw new IllegalArgumentException("Check-in time is required when check-out time is provided");
-      }
-      if (checkIn != null && checkOut != null && !checkOut.isAfter(checkIn)) {
-         throw new IllegalArgumentException("Check-out time must be after check-in time");
-      }
-   }
+        Set<Long> recordedEmployeeIds = attendanceRepository.findEmployeeIdsByDate(date);
+        Set<Long> approvedLeaveEmployeeIds = leaveGateway.findApprovedLeaveEmployeeIdsOnDate(date);
 
-   private void checkEmployeeAccess(Employee employee, EmployeeUserDetails currentUser) {
-      if (currentUser.getRole() != Role.ROLE_ADMIN && !employee.getId().equals(currentUser.getId())) {
-         throw new AccessDeniedException("You do not have permission to access another user's attendance");
-      }
-   }
+        List<Attendance> toSave = new ArrayList<>();
+        for (EmployeeSummary emp : activeEmployees) {
+            if (!recordedEmployeeIds.contains(emp.id()) && !approvedLeaveEmployeeIds.contains(emp.id())) {
+                toSave.add(Attendance.builder()
+                        .employeeId(emp.id())
+                        .date(date)
+                        .status(AttendanceStatus.ABSENT)
+                        .markedBy("SYSTEM")
+                        .build());
+            }
+        }
 
-   private String trimToNull(String value) {
-      if (value == null) {
-         return null;
-      }
-      String trimmed = value.trim();
-      if (trimmed.isEmpty()) {
-         return null;
-      }
-      return trimmed;
-   }
+        if (toSave.isEmpty()) {
+            return 0;
+        }
+        attendanceRepository.saveAll(toSave);
+        return toSave.size();
+    }
+
+    private Page<AttendanceDto> mapPageWithEmployees(Page<Attendance> page) {
+        Set<Long> employeeIds = page.getContent().stream()
+                .map(Attendance::getEmployeeId)
+                .collect(Collectors.toSet());
+        Map<Long, EmployeeSummary> employeesById = employeeGateway.findByIds(employeeIds);
+        return page.map(a -> attendanceMapper.toDto(a, employeesById.get(a.getEmployeeId())));
+    }
+
+    private void validateTimeRange(LocalTime checkIn, LocalTime checkOut) {
+        if (checkOut != null && checkIn == null) {
+            throw new IllegalArgumentException("Check-in time is required when check-out time is provided");
+        }
+        if (checkIn != null && checkOut != null && !checkOut.isAfter(checkIn)) {
+            throw new IllegalArgumentException("Check-out time must be after check-in time");
+        }
+    }
+
+    private void checkEmployeeAccess(Long employeeId, EmployeeUserDetails currentUser) {
+        if (currentUser.getRole() != Role.ROLE_ADMIN && !employeeId.equals(currentUser.getId())) {
+            throw new AccessDeniedException("You do not have permission to access another user's attendance");
+        }
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return trimmed;
+    }
 }

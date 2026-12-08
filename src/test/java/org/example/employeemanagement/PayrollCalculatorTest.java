@@ -26,9 +26,8 @@ class PayrollCalculatorTest {
 
     @Test
     void fullMonthWithOvertimeAbsenceUnpaidLeaveAndFlatTaxCalculatesAccurately() {
-        Employee emp = Employee.builder().id(10L).name("Alice").build();
         SalaryStructure salary = SalaryStructure.builder()
-                .employee(emp)
+                .employeeId(10L)
                 .baseSalary(new BigDecimal("5000.00"))
                 .hra(new BigDecimal("1000.00"))
                 .allowances(new BigDecimal("500.00"))
@@ -39,7 +38,7 @@ class PayrollCalculatorTest {
                 .build();
 
         Payslip p = calculator.calculatePayslip(
-                emp,
+                10L,
                 salary,
                 2026,
                 11,
@@ -67,9 +66,8 @@ class PayrollCalculatorTest {
 
     @Test
     void midMonthHireProratesFixedComponentsAndStandardDeductionsByWorkingDayRatio() {
-        Employee emp = Employee.builder().id(11L).name("Bob").build();
         SalaryStructure salary = SalaryStructure.builder()
-                .employee(emp)
+                .employeeId(11L)
                 .baseSalary(new BigDecimal("4000.00"))
                 .hra(new BigDecimal("1000.00"))
                 .allowances(new BigDecimal("1000.00"))
@@ -81,7 +79,7 @@ class PayrollCalculatorTest {
 
         // 10 / 20 active working days = 0.50 ratio
         Payslip p = calculator.calculatePayslip(
-                emp, salary, 2026, 11, 20, 10,
+                11L, salary, 2026, 11, 20, 10,
                 new BigDecimal("10.00"), BigDecimal.ZERO, BigDecimal.ZERO, 0, "admin");
 
         assertEquals(new BigDecimal("2000.00"), p.getProratedBaseSalary());
@@ -96,9 +94,8 @@ class PayrollCalculatorTest {
 
     @Test
     void netPayFloorsAtZeroWhenDeductionsExceedGross() {
-        Employee emp = Employee.builder().id(12L).name("Carol").build();
         SalaryStructure salary = SalaryStructure.builder()
-                .employee(emp)
+                .employeeId(12L)
                 .baseSalary(new BigDecimal("1000.00"))
                 .hra(BigDecimal.ZERO)
                 .allowances(BigDecimal.ZERO)
@@ -109,7 +106,7 @@ class PayrollCalculatorTest {
                 .build();
 
         Payslip p = calculator.calculatePayslip(
-                emp, salary, 2026, 11, 20, 20,
+                12L, salary, 2026, 11, 20, 20,
                 new BigDecimal("20.00"), BigDecimal.ZERO, BigDecimal.ZERO, 0, "admin");
 
         assertEquals(new BigDecimal("1000.00"), p.getGrossPay());
