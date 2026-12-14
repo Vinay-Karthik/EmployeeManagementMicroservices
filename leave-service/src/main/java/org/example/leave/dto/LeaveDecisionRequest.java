@@ -1,15 +1,9 @@
 package org.example.leave.dto;
 
 import jakarta.validation.constraints.Size;
-import lombok.*;
 
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
-public class LeaveDecisionRequest {
-
-    @Size(max = 500, message = "Decision notes must not exceed 500 characters")
-    private String decisionNotes;
+public record LeaveDecisionRequest(
+        @Size(max = 500, message = "Decision notes must not exceed 500 characters")
+        String decisionNotes
+) {
 }

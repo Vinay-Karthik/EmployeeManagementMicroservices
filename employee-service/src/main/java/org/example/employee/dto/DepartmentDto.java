@@ -2,32 +2,26 @@ package org.example.employee.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import lombok.*;
 
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
-public class DepartmentDto {
+public record DepartmentDto(
+        Long department_id,
 
-    private Long department_id;
+        @NotBlank(message = "Department name is required")
+        @Size(max = 100, message = "Department name must be at most 100 characters")
+        String name,
 
-    @NotBlank(message = "Department name is required")
-    @Size(max = 100, message = "Department name must be at most 100 characters")
-    private String name;
+        @NotBlank(message = "Department code is required")
+        @Size(max = 10, message = "Department code must be at most 10 characters")
+        String code,
 
-    @NotBlank(message = "Department code is required")
-    @Size(max = 10, message = "Department code must be at most 10 characters")
-    private String code;
+        @Size(max = 255, message = "Description must be at most 255 characters")
+        String description,
 
-    @Size(max = 255, message = "Description must be at most 255 characters")
-    private String description;
+        @Size(max = 30, message = "Cost center must be at most 30 characters")
+        String costCenter,
 
-    @Size(max = 30, message = "Cost center must be at most 30 characters")
-    private String costCenter;
+        Boolean active,
 
-    private Boolean active;
-
-    private Long employeeCount;
+        Long employeeCount
+) {
 }

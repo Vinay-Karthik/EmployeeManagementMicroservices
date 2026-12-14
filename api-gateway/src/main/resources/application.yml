@@ -4,6 +4,8 @@ server:
 spring:
   application:
     name: api-gateway
+  reactor:
+    context-propagation: auto
   security:
     oauth2:
       resourceserver:
@@ -13,18 +15,11 @@ spring:
   cloud:
     gateway:
       routes:
-        # Phase 1: Extracted Auth & Admin Service
+        # Phase 1: Extracted Auth Service
         - id: auth-service-auth
           uri: ${AUTH_SERVICE_URI:lb://auth-service}
           predicates:
             - Path=/api/auth/**
-          filters:
-            - StripPrefix=1
-
-        - id: auth-service-admins
-          uri: ${AUTH_SERVICE_URI:lb://auth-service}
-          predicates:
-            - Path=/api/admins/**
           filters:
             - StripPrefix=1
 
@@ -66,13 +61,6 @@ spring:
           filters:
             - StripPrefix=1
 
-        - id: attendance-service-holidays
-          uri: ${ATTENDANCE_SERVICE_URI:lb://attendance-service}
-          predicates:
-            - Path=/api/holidays/**
-          filters:
-            - StripPrefix=1
-
         - id: leave-service-leaves
           uri: ${LEAVE_SERVICE_URI:lb://leave-service}
           predicates:
@@ -93,8 +81,24 @@ management:
     web:
       exposure:
         include: health,info,gateway
+  tracing:
+    enabled: ${TRACING_ENABLED:true}
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+    baggage:
+      enabled: true
+      remote-fields:
+        - X-Correlation-Id
+      correlation:
+        fields:
+          - X-Correlation-Id
+  otlp:
+    tracing:
+      endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 
 logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-},%X{X-Correlation-Id:-}]"
   file:
     name: ${LOG_FILE:logs/${spring.application.name}.log}
   logback:

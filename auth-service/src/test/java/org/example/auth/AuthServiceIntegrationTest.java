@@ -89,15 +89,9 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
-    void adminLoginProfileAndInternalAdminEndpointsValidateKeycloakTokens() throws Exception {
+    void adminLoginAndInternalAdminEndpointsValidateKeycloakTokens() throws Exception {
         when(keycloakClientService.passwordGrantLogin("admin", "adminpass123"))
-                .thenReturn(AuthResponse.builder()
-                        .accessToken("kc-admin-jwt")
-                        .tokenType("Bearer")
-                        .expiresIn(900)
-                        .username("admin")
-                        .role("ROLE_ADMIN")
-                        .build());
+                .thenReturn(new AuthResponse("kc-admin-jwt", "Bearer", 900, "admin", "ROLE_ADMIN"));
 
         when(jwtDecoder.decode("kc-admin-jwt"))
                 .thenReturn(buildJwt("kc-admin-1", seededAdmin.getId(), "admin", "ROLE_ADMIN"));
@@ -111,11 +105,6 @@ class AuthServiceIntegrationTest {
                 .andExpect(jsonPath("$.accessToken").value("kc-admin-jwt"))
                 .andExpect(jsonPath("$.role").value("ROLE_ADMIN"));
 
-        mockMvc.perform(get("/admins/me").header("Authorization", "Bearer kc-admin-jwt"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.username").value("admin"))
-                .andExpect(jsonPath("$.role").value("ROLE_ADMIN"));
-
         when(jwtDecoder.decode("kc-internal-jwt"))
                 .thenReturn(buildJwt("kc-internal-sa", null, "service-account-ems-internal-service", "ROLE_INTERNAL_SERVICE"));
 
@@ -124,10 +113,6 @@ class AuthServiceIntegrationTest {
 
         mockMvc.perform(get("/internal/admins/{id}", seededAdmin.getId())
                         .header("Authorization", "Bearer kc-admin-jwt"))
-                .andExpect(status().isForbidden());
-
-        mockMvc.perform(get("/admins/me")
-                        .header("Authorization", "Bearer kc-internal-jwt"))
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(get("/internal/admins/{id}", seededAdmin.getId())
@@ -143,31 +128,14 @@ class AuthServiceIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(seededAdmin.getId()))
                 .andExpect(jsonPath("$[0].email").value("admin@example.com"));
-
-        when(keycloakClientService.ensureUser(
-                eq(seededAdmin.getId()),
-                eq("admin"),
-                eq("updated.admin@example.com"),
-                nullable(String.class),
-                eq(true),
-                eq(Role.ROLE_ADMIN)))
-                .thenReturn("kc-admin-1");
-
-        mockMvc.perform(put("/admins/me")
-                        .header("Authorization", "Bearer kc-admin-jwt")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "name", "Updated Admin",
-                                "email", "updated.admin@example.com"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("Updated Admin"));
     }
 
     @Test
     void rejectsInvalidKeycloakTokenAndInvalidCredentials() throws Exception {
         when(jwtDecoder.decode("bad-token")).thenThrow(new BadJwtException("Invalid token"));
 
-        mockMvc.perform(get("/admins/me").header("Authorization", "Bearer bad-token"))
+        mockMvc.perform(get("/internal/admins/{id}", seededAdmin.getId())
+                        .header("Authorization", "Bearer bad-token"))
                 .andExpect(status().isUnauthorized());
 
         when(keycloakClientService.passwordGrantLogin("admin", "wrong"))
@@ -182,7 +150,7 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
-    void internalCredentialSyncProvisionsKeycloakUserAndBlocksEmployeeFromAdminsEndpoint() throws Exception {
+    void internalCredentialSyncProvisionsKeycloakUserAndRejectsEmployeeFromInternalEndpoint() throws Exception {
         when(jwtDecoder.decode("kc-internal-jwt"))
                 .thenReturn(buildJwt("kc-internal-sa", null, "service-account-ems-internal-service", "ROLE_INTERNAL_SERVICE"));
 
@@ -212,9 +180,9 @@ class AuthServiceIntegrationTest {
         when(jwtDecoder.decode("kc-alice-jwt"))
                 .thenReturn(buildJwt("kc-alice-101", 101L, "alice", "ROLE_EMPLOYEE"));
 
-        mockMvc.perform(get("/admins/me").header("Authorization", "Bearer kc-alice-jwt"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.message").value("Only admins are allowed to perform this action"));
+        mockMvc.perform(get("/internal/admins/{id}", seededAdmin.getId())
+                        .header("Authorization", "Bearer kc-alice-jwt"))
+                .andExpect(status().isForbidden());
     }
 
     @Test

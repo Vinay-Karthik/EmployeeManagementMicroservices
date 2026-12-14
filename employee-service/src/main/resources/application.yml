@@ -29,6 +29,8 @@ spring:
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
       properties:
         spring.json.add.type.headers: false
+    template:
+      observation-enabled: true
 
 eureka:
   client:
@@ -56,8 +58,24 @@ management:
     web:
       exposure:
         include: health,info
+  tracing:
+    enabled: ${TRACING_ENABLED:true}
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+    baggage:
+      enabled: true
+      remote-fields:
+        - X-Correlation-Id
+      correlation:
+        fields:
+          - X-Correlation-Id
+  otlp:
+    tracing:
+      endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 
 logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-},%X{X-Correlation-Id:-}]"
   file:
     name: ${LOG_FILE:logs/${spring.application.name}.log}
   logback:

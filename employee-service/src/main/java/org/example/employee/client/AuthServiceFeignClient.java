@@ -1,7 +1,6 @@
 package org.example.employee.client;
 
 import org.example.employee.config.InternalFeignAuthConfig;
-import org.example.employee.dto.ChangePasswordRequest;
 import org.example.employee.dto.CredentialExistsResponse;
 import org.example.employee.dto.CredentialSyncResponse;
 import org.example.employee.dto.SyncCredentialRequest;
@@ -23,10 +22,4 @@ public interface AuthServiceFeignClient {
 
     @PutMapping("/internal/credentials")
     CredentialSyncResponse syncCredential(@RequestBody SyncCredentialRequest payload);
-
-    @PostMapping("/internal/credentials/{subjectId}/change-password")
-    void changePassword(
-            @PathVariable("subjectId") Long subjectId,
-            @RequestBody ChangePasswordRequest request
-    );
 }

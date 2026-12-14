@@ -78,13 +78,12 @@ public class KeycloakClientService {
             String resolvedUsername = claims.get("preferred_username") instanceof String s && !s.isBlank()
                     ? s
                     : username;
-            return AuthResponse.builder()
-                    .accessToken(accessToken)
-                    .tokenType("Bearer")
-                    .expiresIn(expiresIn)
-                    .username(resolvedUsername)
-                    .role(extractPrimaryRole(claims))
-                    .build();
+            return new AuthResponse(
+                    accessToken,
+                    "Bearer",
+                    expiresIn,
+                    resolvedUsername,
+                    extractPrimaryRole(claims));
         } catch (FeignException ex) {
             if (ex.status() >= 400 && ex.status() < 500) {
                 throw new BadCredentialsException("Invalid username or password");
@@ -119,25 +118,6 @@ public class KeycloakClientService {
 
         assignRealmRole(userId, role.name(), bearer);
         return userId;
-    }
-
-    public void changePassword(String keycloakId, String username, String currentPassword, String newPassword) {
-        try {
-            passwordGrantLogin(username, currentPassword);
-        } catch (BadCredentialsException ex) {
-            throw new IllegalArgumentException("Current password is incorrect");
-        }
-
-        String bearer = bearerHeader(fetchAdminAccessToken());
-        String targetUserId = keycloakId;
-        if (targetUserId == null || targetUserId.isBlank()) {
-            targetUserId = findUserByUsername(username, bearer)
-                    .map(user -> String.valueOf(user.get("id")))
-                    .orElseThrow(() -> new IllegalStateException("Keycloak user not found for username: " + username));
-        }
-
-        resetPasswordInternal(targetUserId, newPassword, bearer);
-        revokeSessionsInternal(targetUserId, bearer);
     }
 
     public void deleteUser(String keycloakId, String username) {

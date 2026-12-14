@@ -7,6 +7,7 @@ import org.example.attendance.client.LeaveServiceClient;
 import org.example.attendance.dto.EmployeeSummary;
 import org.example.attendance.entity.AttendanceStatus;
 import org.example.attendance.entity.EmploymentStatus;
+import org.example.attendance.entity.Holiday;
 import org.example.attendance.entity.Role;
 import org.example.attendance.event.LeaveDecisionEvent;
 import org.example.attendance.event.LeaveDecisionKafkaListener;
@@ -89,32 +90,28 @@ class AttendanceServiceIntegrationTest {
     }
 
     @Test
-    void checkInCheckOutHolidayAndMonthlySummary() throws Exception {
-        String adminToken = registerToken("admin-token", 1L, "admin", "ROLE_ADMIN");
+    void checkInCheckOutAndEmployeeAccessControl() throws Exception {
         String aliceToken = registerToken("alice-token", 10L, "alice", "ROLE_EMPLOYEE");
         String bobToken = registerToken("bob-token", 99L, "bob", "ROLE_EMPLOYEE");
 
         // Spoofed legacy gateway headers without Bearer token are rejected
-        mockMvc.perform(post("/holidays")
-                        .header("X-User-Id", "1")
-                        .header("X-Username", "admin")
-                        .header("X-User-Role", "ROLE_ADMIN")
+        mockMvc.perform(post("/attendance/check-in")
+                        .header("X-User-Id", "10")
+                        .header("X-Username", "alice")
+                        .header("X-User-Role", "ROLE_EMPLOYEE")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "holidayDate", "2025-03-17",
-                                "name", "Founders Day",
-                                "paid", true))))
+                                "employeeId", 10L,
+                                "date", "2025-03-10",
+                                "checkIn", "09:15:00"))))
                 .andExpect(status().isUnauthorized());
 
-        // Admin creates holiday
-        mockMvc.perform(post("/holidays")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "holidayDate", "2025-03-17",
-                                "name", "Founders Day",
-                                "paid", true))))
-                .andExpect(status().isCreated());
+        // Seed holiday internally for internal holiday checks
+        holidayRepository.save(Holiday.builder()
+                .holidayDate(LocalDate.of(2025, 3, 17))
+                .name("Founders Day")
+                .paid(true)
+                .build());
 
         // Employee checks in late (09:15) and checks out (18:00 -> 525 mins -> 45 mins OT)
         mockMvc.perform(post("/attendance/check-in")
@@ -139,22 +136,18 @@ class AttendanceServiceIntegrationTest {
                 .andExpect(jsonPath("$.workMinutes").value(525))
                 .andExpect(jsonPath("$.overtimeMinutes").value(45));
 
-        // Another employee cannot read Alice's summary
-        mockMvc.perform(get("/attendance/employee/10/summary")
-                        .param("year", "2025")
-                        .param("month", "3")
+        // Another employee cannot read Alice's attendance
+        mockMvc.perform(get("/attendance/employee/10")
                         .header("Authorization", "Bearer " + bobToken))
                 .andExpect(status().isForbidden());
 
-        // Alice can read her summary
-        mockMvc.perform(get("/attendance/employee/10/summary")
-                        .param("year", "2025")
-                        .param("month", "3")
+        // Alice can read her attendance records
+        mockMvc.perform(get("/attendance/employee/10")
                         .header("Authorization", "Bearer " + aliceToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.lateDays").value(1))
-                .andExpect(jsonPath("$.totalWorkMinutes").value(525))
-                .andExpect(jsonPath("$.totalOvertimeMinutes").value(45));
+                .andExpect(jsonPath("$.content[0].status").value("LATE"))
+                .andExpect(jsonPath("$.content[0].workMinutes").value(525))
+                .andExpect(jsonPath("$.content[0].overtimeMinutes").value(45));
     }
 
     @Test

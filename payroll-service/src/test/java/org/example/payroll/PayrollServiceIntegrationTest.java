@@ -130,7 +130,7 @@ class PayrollServiceIntegrationTest {
         String bobToken = registerToken("bob-token", 11L, "bob", "ROLE_EMPLOYEE");
 
         // Spoofed legacy gateway headers without Bearer token are rejected
-        mockMvc.perform(get("/payroll/payslips")
+        mockMvc.perform(get("/payroll/employees/10")
                         .header("X-User-Id", "1")
                         .header("X-Username", "admin")
                         .header("X-User-Role", "ROLE_ADMIN"))
@@ -230,11 +230,11 @@ class PayrollServiceIntegrationTest {
                 .andExpect(jsonPath("$.grossPay").value(3000.0))
                 .andExpect(jsonPath("$.netPay").value(2600.0));
 
-        // Admin lists all payslips; employee views own only
-        mockMvc.perform(get("/payroll/payslips")
+        // Admin and employee can view employee payslips; another employee is blocked
+        mockMvc.perform(get("/payroll/employees/10?year=2026&month=11")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.length()").value(2));
+                .andExpect(jsonPath("$.content[0].netPay").value(5155.0));
 
         mockMvc.perform(get("/payroll/employees/10?year=2026&month=11")
                         .header("Authorization", "Bearer " + aliceToken))
@@ -266,61 +266,6 @@ class PayrollServiceIntegrationTest {
         mockMvc.perform(get("/employees/11/salary-structure")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isNotFound());
-    }
-
-    @Test
-    void monthlyBulkPayrollGenerationSkipsIneligibleAndGeneratesEligible() throws Exception {
-        String adminToken = registerToken("admin-token", 1L, "admin", "ROLE_ADMIN");
-        String aliceToken = registerToken("alice-token", 10L, "alice", "ROLE_EMPLOYEE");
-
-        EmployeeSummary futureHire = new EmployeeSummary(
-                12L, "EMP-00012", "charlie", "Charlie Future", "charlie@example.com",
-                true, EmploymentStatus.ACTIVE, LocalDate.of(2026, 12, 1), null,
-                1L, "Engineering", "ENG", Role.ROLE_EMPLOYEE);
-        EmployeeSummary noSalary = new EmployeeSummary(
-                13L, "EMP-00013", "dana", "Dana NoSalary", "dana@example.com",
-                true, EmploymentStatus.ACTIVE, LocalDate.of(2025, 1, 1), null,
-                1L, "Engineering", "ENG", Role.ROLE_EMPLOYEE);
-
-        when(employeeServiceClient.findById(12L)).thenReturn(Optional.of(futureHire));
-        when(employeeServiceClient.findAllEmployees()).thenReturn(List.of(alice, bob, futureHire, noSalary));
-
-        for (long empId : List.of(10L, 11L, 12L)) {
-            mockMvc.perform(put("/employees/" + empId + "/salary-structure")
-                            .header("Authorization", "Bearer " + adminToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(Map.of(
-                                    "baseSalary", 5000.00,
-                                    "hra", 1000.00,
-                                    "allowances", 500.00,
-                                    "standardDeductions", 200.00,
-                                    "taxRatePercent", 10.00,
-                                    "overtimeHourlyRate", 50.00,
-                                    "effectiveFrom", "2025-01-01"))))
-                    .andExpect(status().isOk());
-        }
-
-        // Non-admin blocked from bulk generation
-        mockMvc.perform(post("/payroll/generate")
-                        .header("Authorization", "Bearer " + aliceToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("year", 2026, "month", 11))))
-                .andExpect(status().isForbidden());
-
-        // Admin runs bulk monthly payroll generation
-        mockMvc.perform(post("/payroll/generate")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("year", 2026, "month", 11))))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.year").value(2026))
-                .andExpect(jsonPath("$.month").value(11))
-                .andExpect(jsonPath("$.generatedCount").value(2))
-                .andExpect(jsonPath("$.skippedCount").value(2))
-                .andExpect(jsonPath("$.payslips.length()").value(2))
-                .andExpect(jsonPath("$.skipped.length()").value(2));
-
-        verify(kafkaTemplate, atLeastOnce()).send(eq("payslip.generated"), anyString(), any(PayslipGeneratedEvent.class));
     }
 
     private String registerToken(String token, Long uid, String username, String role) {

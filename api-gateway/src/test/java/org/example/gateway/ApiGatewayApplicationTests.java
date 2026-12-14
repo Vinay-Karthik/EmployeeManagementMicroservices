@@ -14,7 +14,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(properties = {
         "eureka.client.enabled=false",
-        "spring.cloud.discovery.enabled=false"
+        "spring.cloud.discovery.enabled=false",
+        "management.tracing.enabled=false"
 })
 class ApiGatewayApplicationTests {
 
@@ -32,13 +33,11 @@ class ApiGatewayApplicationTests {
         List<String> routeIds = routes.stream().map(Route::getId).toList();
         assertThat(routeIds).containsExactly(
                 "auth-service-auth",
-                "auth-service-admins",
                 "payroll-service-salary-structure",
                 "payroll-service-payroll",
                 "employee-service-employees",
                 "employee-service-departments",
                 "attendance-service-attendance",
-                "attendance-service-holidays",
                 "leave-service-leaves"
         );
         assertThat(routeIds).noneMatch(id -> id.startsWith("monolith-"));

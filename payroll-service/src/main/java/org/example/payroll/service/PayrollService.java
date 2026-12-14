@@ -25,16 +25,12 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -78,13 +74,13 @@ public class PayrollService {
         SalaryStructure structure = salaryStructureRepository.findByEmployeeId(employeeId)
                 .orElseGet(() -> SalaryStructure.builder().employeeId(employee.id()).build());
 
-        structure.setBaseSalary(money(request.getBaseSalary()));
-        structure.setHra(moneyOrZero(request.getHra()));
-        structure.setAllowances(moneyOrZero(request.getAllowances()));
-        structure.setStandardDeductions(moneyOrZero(request.getStandardDeductions()));
-        structure.setTaxRatePercent(moneyOrZero(request.getTaxRatePercent()));
-        structure.setOvertimeHourlyRate(moneyOrZero(request.getOvertimeHourlyRate()));
-        structure.setEffectiveFrom(request.getEffectiveFrom());
+        structure.setBaseSalary(money(request.baseSalary()));
+        structure.setHra(moneyOrZero(request.hra()));
+        structure.setAllowances(moneyOrZero(request.allowances()));
+        structure.setStandardDeductions(moneyOrZero(request.standardDeductions()));
+        structure.setTaxRatePercent(moneyOrZero(request.taxRatePercent()));
+        structure.setOvertimeHourlyRate(moneyOrZero(request.overtimeHourlyRate()));
+        structure.setEffectiveFrom(request.effectiveFrom());
 
         return payrollMapper.toSalaryStructureDto(salaryStructureRepository.save(structure), employee);
     }
@@ -110,8 +106,8 @@ public class PayrollService {
         SalaryStructure salary = salaryStructureRepository.findByEmployeeId(employeeId)
                 .orElseThrow(() -> new ResourceNotFoundException("SalaryStructure", "employeeId", employeeId));
 
-        int year = request.getYear();
-        int month = request.getMonth();
+        int year = request.year();
+        int month = request.month();
         YearMonth ym = YearMonth.of(year, month);
         LocalDate monthStart = ym.atDay(1);
         LocalDate monthEnd = ym.atEndOfMonth();
@@ -165,107 +161,6 @@ public class PayrollService {
                 unpaidLeaveTypes,
                 approvedLeaves,
                 currentUser.getUsername());
-    }
-
-    public MonthlyPayrollResponse generateMonthlyPayroll(
-            GenerateEmployeePayrollRequest request,
-            UserPrincipal currentUser) {
-        int year = request.getYear();
-        int month = request.getMonth();
-        YearMonth ym = YearMonth.of(year, month);
-        LocalDate monthStart = ym.atDay(1);
-        LocalDate monthEnd = ym.atEndOfMonth();
-
-        CompletableFuture<List<EmployeeSummary>> employeesFuture = CompletableFuture.supplyAsync(
-                employeeServiceClient::findAllEmployees, asyncClientExecutor);
-        CompletableFuture<Set<LocalDate>> holidaysFuture = CompletableFuture.supplyAsync(
-                () -> attendanceServiceClient.findHolidayDatesBetween(monthStart, monthEnd), asyncClientExecutor);
-        CompletableFuture<Set<LeaveType>> unpaidTypesFuture = CompletableFuture.supplyAsync(
-                leaveServiceClient::findUnpaidLeaveTypes, asyncClientExecutor);
-        CompletableFuture<List<LeaveRequestSummary>> approvedLeavesFuture = CompletableFuture.supplyAsync(
-                () -> leaveServiceClient.findApprovedLeavesOverlapping(monthStart, monthEnd), asyncClientExecutor);
-
-        Set<LocalDate> holidays = joinFuture(holidaysFuture);
-        List<LocalDate> workingDatesInMonth = payrollCalculator.getWorkingDates(monthStart, monthEnd, holidays);
-        if (workingDatesInMonth.isEmpty()) {
-            throw new IllegalStateException("No working days found for " + year + "-" + month);
-        }
-
-        List<EmployeeSummary> employees = joinFuture(employeesFuture);
-        Set<LeaveType> unpaidLeaveTypes = joinFuture(unpaidTypesFuture);
-        List<LeaveRequestSummary> approvedLeaves = joinFuture(approvedLeavesFuture);
-        Map<Long, SalaryStructure> salaryByEmployeeId = salaryStructureRepository.findAll().stream()
-                .collect(Collectors.toMap(SalaryStructure::getEmployeeId, Function.identity(), (a, b) -> a));
-
-        record EligiblePayrollInput(
-                EmployeeSummary employee,
-                SalaryStructure salary,
-                LocalDate activeStart,
-                LocalDate activeEnd,
-                List<LocalDate> activeWorkingDates,
-                CompletableFuture<List<AttendanceRecordSummary>> attendanceFuture) {
-        }
-
-        List<EligiblePayrollInput> eligibleInputs = new ArrayList<>();
-        List<MonthlyPayrollResponse.SkippedEmployeePayroll> skipped = new ArrayList<>();
-
-        for (EmployeeSummary emp : employees) {
-            SalaryStructure salary = salaryByEmployeeId.get(emp.id());
-            if (salary == null) {
-                skipped.add(new MonthlyPayrollResponse.SkippedEmployeePayroll(
-                        emp.id(), emp.name(), "Salary structure not configured"));
-                continue;
-            }
-            LocalDate activeStart = emp.hireDate().isAfter(monthStart) ? emp.hireDate() : monthStart;
-            LocalDate activeEnd = (emp.terminationDate() != null && emp.terminationDate().isBefore(monthEnd))
-                    ? emp.terminationDate() : monthEnd;
-            if (activeEnd.isBefore(activeStart)) {
-                skipped.add(new MonthlyPayrollResponse.SkippedEmployeePayroll(
-                        emp.id(), emp.name(), "Employee has no active days in " + year + "-" + month));
-                continue;
-            }
-            List<LocalDate> activeWorkingDates = workingDatesInMonth.stream()
-                    .filter(d -> !d.isBefore(activeStart) && !d.isAfter(activeEnd))
-                    .toList();
-            if (activeWorkingDates.isEmpty()) {
-                skipped.add(new MonthlyPayrollResponse.SkippedEmployeePayroll(
-                        emp.id(), emp.name(), "Employee has no active working days in " + year + "-" + month));
-                continue;
-            }
-
-            CompletableFuture<List<AttendanceRecordSummary>> attendanceFuture = CompletableFuture.supplyAsync(
-                    () -> attendanceServiceClient.findByEmployeeIdAndDateBetween(emp.id(), activeStart, activeEnd),
-                    asyncClientExecutor);
-            eligibleInputs.add(new EligiblePayrollInput(
-                    emp, salary, activeStart, activeEnd, activeWorkingDates, attendanceFuture));
-        }
-
-        List<PayslipDto> payslips = new ArrayList<>(eligibleInputs.size());
-        for (EligiblePayrollInput input : eligibleInputs) {
-            List<AttendanceRecordSummary> empAttendances = joinFuture(input.attendanceFuture());
-            payslips.add(buildAndSavePayslip(
-                    input.employee(),
-                    input.salary(),
-                    year,
-                    month,
-                    input.activeStart(),
-                    input.activeEnd(),
-                    workingDatesInMonth.size(),
-                    input.activeWorkingDates(),
-                    empAttendances,
-                    unpaidLeaveTypes,
-                    approvedLeaves,
-                    currentUser.getUsername()));
-        }
-
-        return MonthlyPayrollResponse.builder()
-                .year(year)
-                .month(month)
-                .generatedCount(payslips.size())
-                .skippedCount(skipped.size())
-                .payslips(payslips)
-                .skipped(skipped)
-                .build();
     }
 
     private PayslipDto buildAndSavePayslip(
@@ -355,16 +250,6 @@ public class PayrollService {
                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", employeeId));
         return payslipRepository.findByEmployeeIdFiltered(employeeId, year, month, pageable)
                 .map(p -> payrollMapper.toPayslipDto(p, emp));
-    }
-
-    @Transactional(readOnly = true)
-    public Page<PayslipDto> getAllPayslips(Integer year, Integer month, Pageable pageable) {
-        Page<Payslip> page = payslipRepository.findAllFiltered(year, month, pageable);
-        Set<Long> employeeIds = page.getContent().stream()
-                .map(Payslip::getEmployeeId)
-                .collect(Collectors.toSet());
-        Map<Long, EmployeeSummary> employeesById = employeeServiceClient.findByIds(employeeIds);
-        return page.map(p -> payrollMapper.toPayslipDto(p, employeesById.get(p.getEmployeeId())));
     }
 
     @Transactional(readOnly = true)

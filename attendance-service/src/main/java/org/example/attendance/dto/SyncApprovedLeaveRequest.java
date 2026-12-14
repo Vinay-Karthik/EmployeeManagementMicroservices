@@ -3,26 +3,20 @@ package org.example.attendance.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
-import lombok.*;
 
 import java.time.LocalDate;
 import java.util.List;
 
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
-public class SyncApprovedLeaveRequest {
+public record SyncApprovedLeaveRequest(
+        @NotNull
+        Long employeeId,
 
-    @NotNull
-    private Long employeeId;
+        @NotBlank
+        String leaveType,
 
-    @NotBlank
-    private String leaveType;
+        boolean halfDay,
 
-    private boolean halfDay;
-
-    @NotEmpty
-    private List<LocalDate> workingDates;
+        @NotEmpty
+        List<LocalDate> workingDates
+) {
 }

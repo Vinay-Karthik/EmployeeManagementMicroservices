@@ -1,32 +1,26 @@
 package org.example.employee.dto;
 
-import lombok.*;
 import org.example.employee.entity.EmploymentStatus;
 import org.example.employee.entity.EmploymentType;
 
 import java.time.LocalDate;
 
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
-public class EmployeeDto {
-
-    private Long employee_Id;
-    private String employeeCode;
-    private String username;
-    private String name;
-    private String email;
-    private String phone;
-    private String jobTitle;
-    private LocalDate hireDate;
-    private LocalDate terminationDate;
-    private String role;
-    private EmploymentType employmentType;
-    private EmploymentStatus employmentStatus;
-    private boolean enabled;
-    private Long departmentId;
-    private String departmentName;
-    private String departmentCode;
+public record EmployeeDto(
+        Long employee_Id,
+        String employeeCode,
+        String username,
+        String name,
+        String email,
+        String phone,
+        String jobTitle,
+        LocalDate hireDate,
+        LocalDate terminationDate,
+        String role,
+        EmploymentType employmentType,
+        EmploymentStatus employmentStatus,
+        boolean enabled,
+        Long departmentId,
+        String departmentName,
+        String departmentCode
+) {
 }

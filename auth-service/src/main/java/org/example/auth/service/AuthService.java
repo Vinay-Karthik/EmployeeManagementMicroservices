@@ -13,7 +13,7 @@ public class AuthService {
 
     public AuthResponse login(LoginRequest request) {
         return keycloakClientService.passwordGrantLogin(
-                request.getUsername().trim(),
-                request.getPassword());
+                request.username().trim(),
+                request.password());
     }
 }

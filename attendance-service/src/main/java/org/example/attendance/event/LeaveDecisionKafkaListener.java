@@ -28,12 +28,11 @@ public class LeaveDecisionKafkaListener {
                         event.getLeaveRequestId());
                 return;
             }
-            attendanceService.syncApprovedLeave(SyncApprovedLeaveRequest.builder()
-                    .employeeId(event.getEmployeeId())
-                    .leaveType(event.getLeaveType())
-                    .halfDay(event.isHalfDay())
-                    .workingDates(event.getWorkingDates())
-                    .build());
+            attendanceService.syncApprovedLeave(new SyncApprovedLeaveRequest(
+                    event.getEmployeeId(),
+                    event.getLeaveType(),
+                    event.isHalfDay(),
+                    event.getWorkingDates()));
             log.info("Synced approved leave request {} to attendance for employee {}",
                     event.getLeaveRequestId(), event.getEmployeeId());
         } else if ("CANCELLED".equalsIgnoreCase(event.getStatus())) {

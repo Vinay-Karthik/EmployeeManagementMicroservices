@@ -64,8 +64,8 @@ public class DepartmentService {
 
     @Transactional
     public DepartmentDto create(DepartmentDto dto) {
-        String name = dto.getName().trim();
-        String code = dto.getCode().trim().toUpperCase(Locale.ROOT);
+        String name = dto.name().trim();
+        String code = dto.code().trim().toUpperCase(Locale.ROOT);
 
         if (departmentRepository.existsByNameIgnoreCase(name)) {
             throw new DuplicateResourceException("Department name already exists: " + name);
@@ -74,16 +74,13 @@ public class DepartmentService {
             throw new DuplicateResourceException("Department code already exists: " + code);
         }
 
-        boolean active = true;
-        if (dto.getActive() != null) {
-            active = dto.getActive();
-        }
+        boolean active = dto.active() == null || dto.active();
 
         Department d = Department.builder()
                 .name(name)
                 .code(code)
-                .description(trimToNull(dto.getDescription()))
-                .costCenter(trimToNull(dto.getCostCenter()))
+                .description(trimToNull(dto.description()))
+                .costCenter(trimToNull(dto.costCenter()))
                 .active(active)
                 .build();
         return departmentMapper.toDto(departmentRepository.save(d), 0L);
@@ -95,8 +92,8 @@ public class DepartmentService {
         Department d = departmentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Department", "id", id));
 
-        String name = dto.getName().trim();
-        String code = dto.getCode().trim().toUpperCase(Locale.ROOT);
+        String name = dto.name().trim();
+        String code = dto.code().trim().toUpperCase(Locale.ROOT);
 
         if (departmentRepository.existsByNameIgnoreCaseAndIdNot(name, id)) {
             throw new DuplicateResourceException("Department name already exists: " + name);
@@ -107,10 +104,10 @@ public class DepartmentService {
 
         d.setName(name);
         d.setCode(code);
-        d.setDescription(trimToNull(dto.getDescription()));
-        d.setCostCenter(trimToNull(dto.getCostCenter()));
-        if (dto.getActive() != null) {
-            d.setActive(dto.getActive());
+        d.setDescription(trimToNull(dto.description()));
+        d.setCostCenter(trimToNull(dto.costCenter()));
+        if (dto.active() != null) {
+            d.setActive(dto.active());
         }
         return departmentMapper.toDto(departmentRepository.save(d), employeeRepository.countByDepartmentId(id));
     }

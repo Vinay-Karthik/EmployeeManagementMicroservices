@@ -1,6 +1,10 @@
 package org.example.payroll.exception;
 
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import org.example.payroll.dto.ErrorResponse;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -12,6 +16,8 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 import java.util.stream.Collectors;
@@ -19,44 +25,61 @@ import java.util.stream.Collectors;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private final ObjectProvider<Tracer> tracerProvider;
+
+    public GlobalExceptionHandler(ObjectProvider<Tracer> tracerProvider) {
+        this.tracerProvider = tracerProvider;
+    }
+
+    private ResponseEntity<ErrorResponse> error(HttpStatus status, String message) {
+        return ResponseEntity.status(status)
+                .body(ErrorResponse.of(status.value(), status.getReasonPhrase(), message,
+                        resolveTraceId(), resolveCorrelationId()));
+    }
+
+    private String resolveTraceId() {
+        Tracer tracer = tracerProvider.getIfAvailable();
+        if (tracer != null) {
+            Span currentSpan = tracer.currentSpan();
+            if (currentSpan != null) {
+                return currentSpan.context().traceId();
+            }
+        }
+        return MDC.get("traceId");
+    }
+
+    private String resolveCorrelationId() {
+        String correlationId = MDC.get("X-Correlation-Id");
+        if (correlationId != null && !correlationId.isBlank()) {
+            return correlationId;
+        }
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+            String header = attrs.getRequest().getHeader("X-Correlation-Id");
+            if (header != null && !header.isBlank()) {
+                return header.trim();
+            }
+        }
+        return null;
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleNotFound(ResourceNotFoundException ex) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(ErrorResponse.builder()
-                        .status(HttpStatus.NOT_FOUND.value())
-                        .error("Not Found")
-                        .message(ex.getMessage())
-                        .build());
+        return error(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
     @ExceptionHandler(DuplicateResourceException.class)
     public ResponseEntity<ErrorResponse> handleDuplicate(DuplicateResourceException ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(ErrorResponse.builder()
-                        .status(HttpStatus.CONFLICT.value())
-                        .error("Conflict")
-                        .message(ex.getMessage())
-                        .build());
+        return error(HttpStatus.CONFLICT, ex.getMessage());
     }
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ErrorResponse> handleIllegalState(IllegalStateException ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(ErrorResponse.builder()
-                        .status(HttpStatus.CONFLICT.value())
-                        .error("Conflict")
-                        .message(ex.getMessage())
-                        .build());
+        return error(HttpStatus.CONFLICT, ex.getMessage());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ErrorResponse> handleIllegalArgument(IllegalArgumentException ex) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(ErrorResponse.builder()
-                        .status(HttpStatus.BAD_REQUEST.value())
-                        .error("Bad Request")
-                        .message(ex.getMessage())
-                        .build());
+        return error(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -67,22 +90,12 @@ public class GlobalExceptionHandler {
         if (message.isBlank()) {
             message = "Validation failed";
         }
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(ErrorResponse.builder()
-                        .status(HttpStatus.BAD_REQUEST.value())
-                        .error("Bad Request")
-                        .message(message)
-                        .build());
+        return error(HttpStatus.BAD_REQUEST, message);
     }
 
     @ExceptionHandler(HandlerMethodValidationException.class)
     public ResponseEntity<ErrorResponse> handleMethodValidation(HandlerMethodValidationException ex) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(ErrorResponse.builder()
-                        .status(HttpStatus.BAD_REQUEST.value())
-                        .error("Bad Request")
-                        .message("Validation failed")
-                        .build());
+        return error(HttpStatus.BAD_REQUEST, "Validation failed");
     }
 
     @ExceptionHandler(AuthorizationDeniedException.class)
@@ -97,12 +110,7 @@ public class GlobalExceptionHandler {
                 message = "Only admins are allowed to perform this action";
             }
         }
-        return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(ErrorResponse.builder()
-                        .status(HttpStatus.FORBIDDEN.value())
-                        .error("Forbidden")
-                        .message(message)
-                        .build());
+        return error(HttpStatus.FORBIDDEN, message);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -111,12 +119,7 @@ public class GlobalExceptionHandler {
         if (ex.getMessage() != null && !ex.getMessage().isBlank()) {
             message = ex.getMessage();
         }
-        return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(ErrorResponse.builder()
-                        .status(HttpStatus.FORBIDDEN.value())
-                        .error("Forbidden")
-                        .message(message)
-                        .build());
+        return error(HttpStatus.FORBIDDEN, message);
     }
 
     @ExceptionHandler(AuthenticationException.class)
@@ -125,11 +128,6 @@ public class GlobalExceptionHandler {
         if (ex.getMessage() != null && !ex.getMessage().isBlank()) {
             message = ex.getMessage();
         }
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(ErrorResponse.builder()
-                        .status(HttpStatus.UNAUTHORIZED.value())
-                        .error("Unauthorized")
-                        .message(message)
-                        .build());
+        return error(HttpStatus.UNAUTHORIZED, message);
     }
 }

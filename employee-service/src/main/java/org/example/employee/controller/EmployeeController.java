@@ -15,8 +15,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;
-
 @RestController
 @RequestMapping("/employees")
 @RequiredArgsConstructor
@@ -45,44 +43,12 @@ public class EmployeeController {
         return ResponseEntity.ok(employeeService.getById(id, currentUser));
     }
 
-    @PutMapping("/assign-department")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<EmployeeDto> assignDepartment(
-            @Valid @RequestBody AssignDepartmentRequest request) {
-        return ResponseEntity.ok(employeeService.assignDepartment(request));
-    }
-
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<EmployeeDto> update(
             @PathVariable @Positive Long id,
             @Valid @RequestBody UpdateEmployeeRequest request) {
         return ResponseEntity.ok(employeeService.update(id, request));
-    }
-
-    @PatchMapping("/{id}/status")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<EmployeeDto> updateStatus(
-            @PathVariable @Positive Long id,
-            @Valid @RequestBody UpdateEmployeeStatusRequest request) {
-        return ResponseEntity.ok(employeeService.updateStatus(id, request));
-    }
-
-    @PutMapping("/me")
-    @PreAuthorize("hasRole('EMPLOYEE')")
-    public ResponseEntity<EmployeeDto> updateMyProfile(
-            @Valid @RequestBody UpdateProfileRequest request,
-            @AuthenticationPrincipal EmployeePrincipal currentUser) {
-        return ResponseEntity.ok(employeeService.updateMyProfile(request, currentUser));
-    }
-
-    @PostMapping("/me/change-password")
-    @PreAuthorize("hasRole('EMPLOYEE')")
-    public ResponseEntity<Map<String, String>> changeMyPassword(
-            @Valid @RequestBody ChangePasswordRequest request,
-            @AuthenticationPrincipal EmployeePrincipal currentUser) {
-        employeeService.changeMyPassword(request, currentUser);
-        return ResponseEntity.ok(Map.of("message", "Password updated successfully"));
     }
 
     @DeleteMapping("/{id}")

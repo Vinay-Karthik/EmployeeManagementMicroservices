@@ -2,7 +2,6 @@ package org.example.auth.controller;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.example.auth.dto.ChangePasswordRequest;
 import org.example.auth.dto.CredentialExistsResponse;
 import org.example.auth.dto.CredentialSyncResponse;
 import org.example.auth.dto.SyncCredentialRequest;
@@ -25,14 +24,6 @@ public class InternalCredentialController {
     @DeleteMapping("/{subjectId}")
     public ResponseEntity<Void> delete(@PathVariable Long subjectId) {
         credentialSyncService.deleteBySubjectId(subjectId);
-        return ResponseEntity.noContent().build();
-    }
-
-    @PostMapping("/{subjectId}/change-password")
-    public ResponseEntity<Void> changePassword(
-            @PathVariable Long subjectId,
-            @Valid @RequestBody ChangePasswordRequest request) {
-        credentialSyncService.changePassword(subjectId, request);
         return ResponseEntity.noContent().build();
     }
 

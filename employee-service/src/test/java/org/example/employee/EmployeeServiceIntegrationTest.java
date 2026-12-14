@@ -190,7 +190,7 @@ class EmployeeServiceIntegrationTest {
     }
 
     @Test
-    void updateStatusTerminationDisablesAccountAndPublishesCredentialSyncEvent() throws Exception {
+    void updateEmployeeEmailChangePublishesCredentialSyncEvent() throws Exception {
         String adminToken = registerToken("admin-token", 1L, "admin", "ROLE_ADMIN");
 
         MvcResult empRes = mockMvc.perform(post("/employees")
@@ -208,22 +208,23 @@ class EmployeeServiceIntegrationTest {
         Long empId = objectMapper.readTree(empRes.getResponse().getContentAsString())
                 .get("employee_Id").asLong();
 
-        mockMvc.perform(patch("/employees/" + empId + "/status")
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/employees/" + empId)
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "employmentStatus", "TERMINATED",
-                                "terminationDate", "2025-01-15"))))
+                                "name", "Charlie Brown Jr",
+                                "email", "charlie.new@example.com",
+                                "hireDate", "2024-03-01"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.enabled").value(false))
-                .andExpect(jsonPath("$.employmentStatus").value("TERMINATED"));
+                .andExpect(jsonPath("$.name").value("Charlie Brown Jr"))
+                .andExpect(jsonPath("$.email").value("charlie.new@example.com"));
 
         verify(kafkaTemplate).send(eq("employee.credential-sync"), eq(String.valueOf(empId)),
                 argThat(payload -> payload instanceof EmployeeCredentialSyncEvent event
                         && event.getSubjectId().equals(empId)
                         && "charlie".equals(event.getUsername())
-                        && "charlie@example.com".equals(event.getEmail())
-                        && Boolean.FALSE.equals(event.getEnabled())));
+                        && "charlie.new@example.com".equals(event.getEmail())
+                        && Boolean.TRUE.equals(event.getEnabled())));
     }
 
     @Test

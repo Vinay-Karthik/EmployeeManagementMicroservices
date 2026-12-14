@@ -16,7 +16,8 @@ import static org.springframework.security.test.web.reactive.server.SecurityMock
 
 @SpringBootTest(properties = {
         "eureka.client.enabled=false",
-        "spring.cloud.discovery.enabled=false"
+        "spring.cloud.discovery.enabled=false",
+        "management.tracing.enabled=false"
 })
 @AutoConfigureWebTestClient
 class KeycloakSecurityTest {
@@ -41,7 +42,7 @@ class KeycloakSecurityTest {
                 .thenReturn(Mono.error(new BadJwtException("Invalid token")));
 
         webTestClient.get()
-                .uri("/api/payroll/payslips")
+                .uri("/api/payroll/employees/1")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-valid-jwt")
                 .exchange()
                 .expectStatus().isUnauthorized();

@@ -6,7 +6,6 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.example.payroll.dto.GenerateEmployeePayrollRequest;
-import org.example.payroll.dto.MonthlyPayrollResponse;
 import org.example.payroll.dto.PayslipDto;
 import org.example.payroll.security.UserPrincipal;
 import org.example.payroll.service.PayrollService;
@@ -38,15 +37,6 @@ public class PayrollController {
                 .body(payrollService.generateEmployeePayroll(employeeId, request, currentUser));
     }
 
-    @PostMapping("/generate")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<MonthlyPayrollResponse> generateMonthlyPayroll(
-            @Valid @RequestBody GenerateEmployeePayrollRequest request,
-            @AuthenticationPrincipal UserPrincipal currentUser) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(payrollService.generateMonthlyPayroll(request, currentUser));
-    }
-
     @GetMapping("/employees/{employeeId}")
     public ResponseEntity<Page<PayslipDto>> getPayslipsByEmployeeId(
             @PathVariable @Positive Long employeeId,
@@ -55,14 +45,5 @@ public class PayrollController {
             @PageableDefault(page = 0, size = 10, sort = "id") Pageable pageable,
             @AuthenticationPrincipal UserPrincipal currentUser) {
         return ResponseEntity.ok(payrollService.getPayslipsByEmployeeId(employeeId, year, month, pageable, currentUser));
-    }
-
-    @GetMapping("/payslips")
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Page<PayslipDto>> getAllPayslips(
-            @RequestParam(required = false) @Min(2000) @Max(2100) Integer year,
-            @RequestParam(required = false) @Min(1) @Max(12) Integer month,
-            @PageableDefault(page = 0, size = 20, sort = "id") Pageable pageable) {
-        return ResponseEntity.ok(payrollService.getAllPayslips(year, month, pageable));
     }
 }

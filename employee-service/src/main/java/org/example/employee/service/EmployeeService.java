@@ -59,9 +59,9 @@ public class EmployeeService {
     @CacheEvict(cacheNames = "departments", allEntries = true)
     @Transactional
     public EmployeeDto create(CreateEmployeeRequest request) {
-        String username = request.getUsername().trim();
-        String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
-        String employeeCode = normalizeCode(request.getEmployeeCode());
+        String username = request.username().trim();
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        String employeeCode = normalizeCode(request.employeeCode());
 
         if (employeeRepository.existsByUsername(username) || authServiceClient.existsByUsername(username)) {
             throw new DuplicateResourceException("Username is already taken");
@@ -74,27 +74,27 @@ public class EmployeeService {
         }
 
         Department dept = null;
-        if (request.getDepartmentId() != null) {
-            dept = departmentRepository.findById(request.getDepartmentId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Department", "id", request.getDepartmentId()));
+        if (request.departmentId() != null) {
+            dept = departmentRepository.findById(request.departmentId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Department", "id", request.departmentId()));
         }
 
-        EmploymentType employmentType = request.getEmploymentType() != null
-                ? request.getEmploymentType()
+        EmploymentType employmentType = request.employmentType() != null
+                ? request.employmentType()
                 : EmploymentType.FULL_TIME;
 
         Employee e = Employee.builder()
                 .employeeCode(employeeCode)
                 .username(username)
-                .name(request.getName().trim())
+                .name(request.name().trim())
                 .email(email)
-                .phone(trimToNull(request.getPhone()))
-                .jobTitle(trimToNull(request.getJobTitle()))
+                .phone(trimToNull(request.phone()))
+                .jobTitle(trimToNull(request.jobTitle()))
                 .role(Role.ROLE_EMPLOYEE)
                 .employmentType(employmentType)
                 .employmentStatus(EmploymentStatus.ACTIVE)
                 .enabled(true)
-                .hireDate(request.getHireDate())
+                .hireDate(request.hireDate())
                 .department(dept)
                 .build();
 
@@ -108,7 +108,7 @@ public class EmployeeService {
                 savedEmployee.getId(),
                 savedEmployee.getUsername(),
                 savedEmployee.getEmail(),
-                request.getPassword(),
+                request.password(),
                 savedEmployee.isEnabled()
         ).orElse(null);
         if (keycloakId != null) {
@@ -128,52 +128,39 @@ public class EmployeeService {
 
     @CacheEvict(cacheNames = "departments", allEntries = true)
     @Transactional
-    public EmployeeDto assignDepartment(AssignDepartmentRequest request) {
-        Employee employee = employeeRepository.findByIdWithDetails(request.getEmployeeId())
-                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", request.getEmployeeId()));
-
-        Department department = departmentRepository.findById(request.getDepartmentId())
-                .orElseThrow(() -> new ResourceNotFoundException("Department", "id", request.getDepartmentId()));
-
-        employee.setDepartment(department);
-        return employeeMapper.toDto(employeeRepository.save(employee));
-    }
-
-    @CacheEvict(cacheNames = "departments", allEntries = true)
-    @Transactional
     public EmployeeDto update(Long id, UpdateEmployeeRequest request) {
         Employee e = employeeRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", id));
 
-        String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
         boolean emailChanged = !email.equalsIgnoreCase(e.getEmail());
         if (employeeRepository.existsByEmailIgnoreCaseAndIdNot(email, id)
                 || (emailChanged && authServiceClient.existsByEmail(email))) {
             throw new DuplicateResourceException("Employee email already exists: " + email);
         }
 
-        String employeeCode = normalizeCode(request.getEmployeeCode());
+        String employeeCode = normalizeCode(request.employeeCode());
         if (employeeCode != null && employeeRepository.existsByEmployeeCodeIgnoreCaseAndIdNot(employeeCode, id)) {
             throw new DuplicateResourceException("Employee code already exists: " + employeeCode);
         }
 
         Department dept = null;
-        if (request.getDepartmentId() != null) {
-            dept = departmentRepository.findById(request.getDepartmentId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Department", "id", request.getDepartmentId()));
+        if (request.departmentId() != null) {
+            dept = departmentRepository.findById(request.departmentId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Department", "id", request.departmentId()));
         }
 
         if (employeeCode != null) {
             e.setEmployeeCode(employeeCode);
         }
         e.setDepartment(dept);
-        e.setName(request.getName().trim());
+        e.setName(request.name().trim());
         e.setEmail(email);
-        e.setPhone(trimToNull(request.getPhone()));
-        e.setJobTitle(trimToNull(request.getJobTitle()));
-        e.setHireDate(request.getHireDate());
-        if (request.getEmploymentType() != null) {
-            e.setEmploymentType(request.getEmploymentType());
+        e.setPhone(trimToNull(request.phone()));
+        e.setJobTitle(trimToNull(request.jobTitle()));
+        e.setHireDate(request.hireDate());
+        if (request.employmentType() != null) {
+            e.setEmploymentType(request.employmentType());
         }
 
         Employee saved = employeeRepository.save(e);
@@ -181,71 +168,6 @@ public class EmployeeService {
             publishCredentialSyncEvent(saved);
         }
         return employeeMapper.toDto(saved);
-    }
-
-    @CacheEvict(cacheNames = "departments", allEntries = true)
-    @Transactional
-    public EmployeeDto updateStatus(Long id, UpdateEmployeeStatusRequest request) {
-        Employee e = employeeRepository.findByIdWithDetails(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", id));
-
-        EmploymentStatus newStatus = request.getEmploymentStatus();
-        e.setEmploymentStatus(newStatus);
-
-        if (newStatus == EmploymentStatus.TERMINATED) {
-            e.setEnabled(false);
-            LocalDate terminationDate = request.getTerminationDate() != null
-                    ? request.getTerminationDate()
-                    : LocalDate.now();
-            e.setTerminationDate(terminationDate);
-        } else {
-            boolean enabled = request.getEnabled() != null ? request.getEnabled() : true;
-            e.setEnabled(enabled);
-            if (newStatus == EmploymentStatus.ACTIVE) {
-                e.setTerminationDate(null);
-            }
-        }
-
-        Employee saved = employeeRepository.save(e);
-        publishCredentialSyncEvent(saved);
-        return employeeMapper.toDto(saved);
-    }
-
-    @Transactional
-    public EmployeeDto updateMyProfile(UpdateProfileRequest request, EmployeePrincipal currentUser) {
-        if (currentUser.isAdmin()) {
-            throw new AccessDeniedException("Admins must manage their own profile via /admins/me");
-        }
-        Employee e = employeeRepository.findByIdWithDetails(currentUser.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", currentUser.getId()));
-
-        String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
-        boolean emailChanged = !email.equalsIgnoreCase(e.getEmail());
-        if (employeeRepository.existsByEmailIgnoreCaseAndIdNot(email, e.getId())
-                || (emailChanged && authServiceClient.existsByEmail(email))) {
-            throw new DuplicateResourceException("Employee email already exists: " + email);
-        }
-
-        e.setName(request.getName().trim());
-        e.setEmail(email);
-        e.setPhone(trimToNull(request.getPhone()));
-        Employee saved = employeeRepository.save(e);
-
-        if (emailChanged) {
-            publishCredentialSyncEvent(saved);
-        }
-        return employeeMapper.toDto(saved);
-    }
-
-    @Transactional
-    public void changeMyPassword(ChangePasswordRequest request, EmployeePrincipal currentUser) {
-        if (currentUser.isAdmin()) {
-            throw new AccessDeniedException("Admins must manage their own credentials via Keycloak");
-        }
-        Employee e = employeeRepository.findByIdWithDetails(currentUser.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", currentUser.getId()));
-
-        authServiceClient.changePassword(e.getId(), request);
     }
 
     @CacheEvict(cacheNames = "departments", allEntries = true)

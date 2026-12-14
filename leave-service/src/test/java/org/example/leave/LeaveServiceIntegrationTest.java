@@ -109,22 +109,16 @@ class LeaveServiceIntegrationTest {
     }
 
     @Test
-    void applyApproveCancelAndInternalEndpointsWork() throws Exception {
+    void applyApproveAndInternalEndpointsWork() throws Exception {
         String aliceToken = registerToken("alice-token", 10L, "alice", "ROLE_EMPLOYEE");
         String adminToken = registerToken("admin-token", 1L, "admin", "ROLE_ADMIN");
 
         // Spoofed legacy gateway headers without Bearer token are rejected
-        mockMvc.perform(get("/leaves/policies")
+        mockMvc.perform(get("/leaves/my")
                         .header("X-User-Id", "10")
                         .header("X-Username", "alice")
                         .header("X-User-Role", "ROLE_EMPLOYEE"))
                 .andExpect(status().isUnauthorized());
-
-        // Seeded policies exist from Flyway V1
-        mockMvc.perform(get("/leaves/policies")
-                        .header("Authorization", "Bearer " + aliceToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(5));
 
         LocalDate nextMonday = LocalDate.now().plusMonths(1).with(TemporalAdjusters.next(DayOfWeek.MONDAY));
         LocalDate nextTuesday = nextMonday.plusDays(1);
@@ -151,6 +145,18 @@ class LeaveServiceIntegrationTest {
                 .andReturn();
 
         Long requestId = objectMapper.readTree(applyRes.getResponse().getContentAsString()).get("id").asLong();
+
+        // Employee can check own balances and requests
+        mockMvc.perform(get("/leaves/balances/10")
+                        .param("year", String.valueOf(finalStart.getYear()))
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balances.length()").value(5));
+
+        mockMvc.perform(get("/leaves/my")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(requestId));
 
         // Employee blocked from approving own leave
         mockMvc.perform(patch("/leaves/" + requestId + "/approve")
@@ -202,17 +208,6 @@ class LeaveServiceIntegrationTest {
                         .param("endDate", finalEnd.plusDays(1).toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(requestId));
-
-        // Employee cancels approved future leave -> publishes CANCELLED event
-        mockMvc.perform(patch("/leaves/" + requestId + "/cancel")
-                        .header("Authorization", "Bearer " + aliceToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("CANCELLED"));
-
-        verify(kafkaTemplate).send(eq("leave.decision"), eq(String.valueOf(requestId)),
-                argThat(payload -> payload instanceof LeaveDecisionEvent event
-                        && event.getLeaveRequestId().equals(requestId)
-                        && event.getStatus() == LeaveStatus.CANCELLED));
     }
 
     @Test

@@ -3,10 +3,8 @@ package org.example.leave.mapper;
 import org.example.leave.dto.AdminSummary;
 import org.example.leave.dto.EmployeeSummary;
 import org.example.leave.dto.LeaveBalanceDto;
-import org.example.leave.dto.LeavePolicyDto;
 import org.example.leave.dto.LeaveRequestDto;
 import org.example.leave.entity.LeaveBalance;
-import org.example.leave.entity.LeavePolicy;
 import org.example.leave.entity.LeaveRequest;
 import org.example.leave.entity.Role;
 import org.mapstruct.Mapper;
@@ -14,8 +12,6 @@ import org.mapstruct.Mapping;
 
 @Mapper(componentModel = "spring")
 public interface LeaveMapper {
-
-    LeavePolicyDto toPolicyDto(LeavePolicy policy);
 
     @Mapping(target = "remainingDays", expression = "java(balance.getRemainingDays())")
     LeaveBalanceDto toBalanceDto(LeaveBalance balance);

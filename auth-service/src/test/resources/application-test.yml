@@ -34,3 +34,7 @@ keycloak:
   client-id: ems-api
   admin-client-id: ems-admin-sync
   admin-client-secret: ems-admin-sync-secret
+
+management:
+  tracing:
+    enabled: false

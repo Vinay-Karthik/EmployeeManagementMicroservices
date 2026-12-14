@@ -1,19 +1,12 @@
 package org.example.leave.dto;
 
-import lombok.*;
-
 import java.util.List;
 
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
-public class LeaveBalanceSummaryDto {
-
-    private Long employeeId;
-    private String employeeCode;
-    private String employeeName;
-    private int leaveYear;
-    private List<LeaveBalanceDto> balances;
+public record LeaveBalanceSummaryDto(
+        Long employeeId,
+        String employeeCode,
+        String employeeName,
+        int leaveYear,
+        List<LeaveBalanceDto> balances
+) {
 }

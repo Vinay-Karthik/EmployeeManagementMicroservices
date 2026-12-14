@@ -50,6 +50,16 @@ services:
     volumes:
       - ./docker/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
 
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: ems-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+
   discovery-server:
     build: ./discovery-server
     container_name: ems-discovery-server
@@ -90,6 +100,7 @@ services:
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-ems-api}
       KEYCLOAK_ADMIN_CLIENT_ID: ${KEYCLOAK_ADMIN_CLIENT_ID:-ems-admin-sync}
       KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-ems-admin-sync-secret}
+      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
 
   employee-service:
     build: ./employee-service
@@ -118,6 +129,7 @@ services:
       INTERNAL_AUTH_ENABLED: ${INTERNAL_AUTH_ENABLED:-true}
       INTERNAL_AUTH_CLIENT_ID: ${INTERNAL_AUTH_CLIENT_ID:-ems-internal-service}
       INTERNAL_AUTH_CLIENT_SECRET: ${INTERNAL_AUTH_CLIENT_SECRET:-ems-internal-service-secret}
+      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
 
   attendance-service:
     build: ./attendance-service
@@ -146,6 +158,7 @@ services:
       INTERNAL_AUTH_ENABLED: ${INTERNAL_AUTH_ENABLED:-true}
       INTERNAL_AUTH_CLIENT_ID: ${INTERNAL_AUTH_CLIENT_ID:-ems-internal-service}
       INTERNAL_AUTH_CLIENT_SECRET: ${INTERNAL_AUTH_CLIENT_SECRET:-ems-internal-service-secret}
+      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
 
   leave-service:
     build: ./leave-service
@@ -178,6 +191,7 @@ services:
       INTERNAL_AUTH_ENABLED: ${INTERNAL_AUTH_ENABLED:-true}
       INTERNAL_AUTH_CLIENT_ID: ${INTERNAL_AUTH_CLIENT_ID:-ems-internal-service}
       INTERNAL_AUTH_CLIENT_SECRET: ${INTERNAL_AUTH_CLIENT_SECRET:-ems-internal-service-secret}
+      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
 
   payroll-service:
     build: ./payroll-service
@@ -210,6 +224,7 @@ services:
       INTERNAL_AUTH_ENABLED: ${INTERNAL_AUTH_ENABLED:-true}
       INTERNAL_AUTH_CLIENT_ID: ${INTERNAL_AUTH_CLIENT_ID:-ems-internal-service}
       INTERNAL_AUTH_CLIENT_SECRET: ${INTERNAL_AUTH_CLIENT_SECRET:-ems-internal-service-secret}
+      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
 
   notification-service:
     build: ./notification-service
@@ -224,6 +239,7 @@ services:
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_URI: http://discovery-server:8761/eureka/
+      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
 
   api-gateway:
     build: ./api-gateway
@@ -247,6 +263,7 @@ services:
       EUREKA_URI: http://discovery-server:8761/eureka/
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
       KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
+      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
 
 volumes:
   mysql_data:

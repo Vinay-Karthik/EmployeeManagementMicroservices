@@ -34,3 +34,7 @@ payroll:
 keycloak:
   internal-auth:
     enabled: false
+
+management:
+  tracing:
+    enabled: false

@@ -1,7 +1,6 @@
 package org.example.employee.client;
 
 import feign.FeignException;
-import org.example.employee.dto.ChangePasswordRequest;
 import org.example.employee.dto.CredentialExistsResponse;
 import org.example.employee.dto.CredentialSyncResponse;
 import org.example.employee.dto.SyncCredentialRequest;
@@ -30,7 +29,7 @@ public class AuthServiceClient {
             return false;
         }
         CredentialExistsResponse response = feignClientProvider.getObject().existsByUsername(username);
-        return response != null && response.isExists();
+        return response != null && response.exists();
     }
 
     public boolean existsByEmail(String email) {
@@ -38,20 +37,20 @@ public class AuthServiceClient {
             return false;
         }
         CredentialExistsResponse response = feignClientProvider.getObject().existsByEmail(email);
-        return response != null && response.isExists();
+        return response != null && response.exists();
     }
 
     public Optional<String> syncCredential(Long subjectId, String username, String email, String rawPassword, boolean accountEnabled) {
         if (!enabled) {
             return Optional.empty();
         }
-        SyncCredentialRequest payload = SyncCredentialRequest.builder()
-                .subjectId(subjectId)
-                .username(username)
-                .email(email)
-                .rawPassword(rawPassword)
-                .enabled(accountEnabled)
-                .build();
+        SyncCredentialRequest payload = new SyncCredentialRequest(
+                subjectId,
+                username,
+                email,
+                rawPassword,
+                accountEnabled
+        );
         try {
             CredentialSyncResponse response = feignClientProvider.getObject().syncCredential(payload);
             return Optional.ofNullable(response).map(CredentialSyncResponse::keycloakId);
@@ -59,17 +58,6 @@ public class AuthServiceClient {
             throw new DuplicateResourceException("Username or email is already registered in auth-service");
         } catch (FeignException.BadRequest ex) {
             throw new IllegalArgumentException("Invalid username or credential details for Keycloak provisioning");
-        }
-    }
-
-    public void changePassword(Long subjectId, ChangePasswordRequest request) {
-        if (!enabled) {
-            return;
-        }
-        try {
-            feignClientProvider.getObject().changePassword(subjectId, request);
-        } catch (FeignException.BadRequest ex) {
-            throw new IllegalArgumentException("Current password is incorrect");
         }
     }
 }

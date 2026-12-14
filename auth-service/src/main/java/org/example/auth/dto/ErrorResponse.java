@@ -1,19 +1,20 @@
 package org.example.auth.dto;
 
-import lombok.*;
-
 import java.time.LocalDateTime;
 
-@Getter
-@Setter
-@NoArgsConstructor
-@AllArgsConstructor
-@Builder
-public class ErrorResponse {
+public record ErrorResponse(
+        LocalDateTime timestamp,
+        int status,
+        String error,
+        String message,
+        String traceId,
+        String correlationId
+) {
+    public static ErrorResponse of(int status, String error, String message) {
+        return new ErrorResponse(LocalDateTime.now(), status, error, message, null, null);
+    }
 
-    @Builder.Default
-    private LocalDateTime timestamp = LocalDateTime.now();
-    private int status;
-    private String error;
-    private String message;
+    public static ErrorResponse of(int status, String error, String message, String traceId, String correlationId) {
+        return new ErrorResponse(LocalDateTime.now(), status, error, message, traceId, correlationId);
+    }
 }
