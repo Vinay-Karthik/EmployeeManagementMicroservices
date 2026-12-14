@@ -8,6 +8,8 @@ import org.example.payroll.dto.AttendanceRecordSummary;
 import org.example.payroll.dto.EmployeeSummary;
 import org.example.payroll.dto.LeaveRequestSummary;
 import org.example.payroll.entity.*;
+import org.example.payroll.event.EmployeeDeletedEvent;
+import org.example.payroll.event.EmployeeDeletedKafkaListener;
 import org.example.payroll.event.PayslipGeneratedEvent;
 import org.example.payroll.repository.PayslipRepository;
 import org.example.payroll.repository.SalaryStructureRepository;
@@ -23,6 +25,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +58,9 @@ class PayrollServiceIntegrationTest {
     @Autowired
     private SalaryStructureRepository salaryStructureRepository;
 
+    @Autowired
+    private EmployeeDeletedKafkaListener employeeDeletedKafkaListener;
+
     @MockitoBean
     private EmployeeServiceClient employeeServiceClient;
 
@@ -65,7 +71,7 @@ class PayrollServiceIntegrationTest {
     private LeaveServiceClient leaveServiceClient;
 
     @MockitoBean
-    private KafkaTemplate<String, PayslipGeneratedEvent> kafkaTemplate;
+    private KafkaTemplate<String, Object> kafkaTemplate;
 
     private EmployeeSummary alice;
     private EmployeeSummary bob;
@@ -108,7 +114,7 @@ class PayrollServiceIntegrationTest {
                                 LocalDate.of(2026, 11, 5), LocalDate.of(2026, 11, 5), false, LeaveStatus.APPROVED)
                 ));
 
-        when(kafkaTemplate.send(anyString(), anyString(), any(PayslipGeneratedEvent.class)))
+        when(kafkaTemplate.send(anyString(), anyString(), any()))
                 .thenReturn(CompletableFuture.completedFuture(null));
     }
 
@@ -199,7 +205,8 @@ class PayrollServiceIntegrationTest {
         long alicePayslipId = objectMapper.readTree(alicePayslipRes.getResponse().getContentAsString()).get("id").asLong();
 
         verify(kafkaTemplate, atLeastOnce()).send(eq("payslip.generated"), eq(String.valueOf(alicePayslipId)),
-                argThat(event -> event.getPayslipId().equals(alicePayslipId)
+                argThat(payload -> payload instanceof PayslipGeneratedEvent event
+                        && event.getPayslipId().equals(alicePayslipId)
                         && "alice@example.com".equals(event.getEmployeeEmail())));
 
         // Regeneration updates existing payslip cleanly
@@ -251,8 +258,8 @@ class PayrollServiceIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.exists").value(true));
 
-        mockMvc.perform(delete("/internal/payroll/salary-structures/employee/11"))
-                .andExpect(status().isNoContent());
+        // Kafka employee.deleted listener removes salary structure asynchronously
+        employeeDeletedKafkaListener.handleEmployeeDeleted(new EmployeeDeletedEvent(11L, Instant.now()));
 
         mockMvc.perform(get("/employees/11/salary-structure")
                         .header("X-User-Id", "1")

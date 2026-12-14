@@ -6,7 +6,10 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import org.example.employee.client.AuthServiceClient;
+import org.example.employee.client.EmployeeLifecycleCheckClient;
 import org.example.employee.event.EmployeeCreatedEvent;
+import org.example.employee.event.EmployeeCredentialSyncEvent;
+import org.example.employee.event.EmployeeDeletedEvent;
 import org.example.employee.repository.DepartmentRepository;
 import org.example.employee.repository.EmployeeRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -57,7 +61,10 @@ class EmployeeServiceIntegrationTest {
     private AuthServiceClient authServiceClient;
 
     @MockitoBean
-    private KafkaTemplate<String, EmployeeCreatedEvent> kafkaTemplate;
+    private EmployeeLifecycleCheckClient lifecycleCheckClient;
+
+    @MockitoBean
+    private KafkaTemplate<String, Object> kafkaTemplate;
 
     @Value("${security.jwt.secret}")
     private String jwtSecret;
@@ -71,7 +78,10 @@ class EmployeeServiceIntegrationTest {
         departmentRepository.deleteAll();
         when(authServiceClient.existsByUsername(anyString())).thenReturn(false);
         when(authServiceClient.existsByEmail(anyString())).thenReturn(false);
-        when(kafkaTemplate.send(anyString(), anyString(), any(EmployeeCreatedEvent.class)))
+        when(lifecycleCheckClient.hasAttendanceRecords(anyLong())).thenReturn(false);
+        when(lifecycleCheckClient.hasLeaveRequests(anyLong())).thenReturn(false);
+        when(lifecycleCheckClient.hasPayslips(anyLong())).thenReturn(false);
+        when(kafkaTemplate.send(anyString(), anyString(), any()))
                 .thenReturn(CompletableFuture.completedFuture(null));
     }
 
@@ -115,7 +125,8 @@ class EmployeeServiceIntegrationTest {
         verify(authServiceClient).syncCredential(eq(empId), eq("alice"), eq("alice@example.com"),
                 anyString(), eq(true), eq(0));
         verify(kafkaTemplate).send(eq("employee.created"), eq(String.valueOf(empId)),
-                argThat(event -> event.getEmployeeId().equals(empId)
+                argThat(payload -> payload instanceof EmployeeCreatedEvent event
+                        && event.getEmployeeId().equals(empId)
                         && "alice".equals(event.getUsername())
                         && "alice@example.com".equals(event.getEmail())));
 
@@ -171,7 +182,7 @@ class EmployeeServiceIntegrationTest {
     }
 
     @Test
-    void updateStatusTerminationIncrementsTokenVersionAndSyncsAuth() throws Exception {
+    void updateStatusTerminationIncrementsTokenVersionAndPublishesCredentialSyncEvent() throws Exception {
         String adminJwt = mintJwt(1L, "admin", "ROLE_ADMIN");
 
         MvcResult empRes = mockMvc.perform(post("/employees")
@@ -199,8 +210,46 @@ class EmployeeServiceIntegrationTest {
                 .andExpect(jsonPath("$.enabled").value(false))
                 .andExpect(jsonPath("$.employmentStatus").value("TERMINATED"));
 
-        verify(authServiceClient).syncCredential(eq(empId), eq("charlie"), eq("charlie@example.com"),
-                isNull(), eq(false), eq(1));
+        verify(kafkaTemplate).send(eq("employee.credential-sync"), eq(String.valueOf(empId)),
+                argThat(payload -> payload instanceof EmployeeCredentialSyncEvent event
+                        && event.getSubjectId().equals(empId)
+                        && "charlie".equals(event.getUsername())
+                        && "charlie@example.com".equals(event.getEmail())
+                        && event.getPasswordHash() == null
+                        && Boolean.FALSE.equals(event.getEnabled())
+                        && Integer.valueOf(1).equals(event.getTokenVersion())));
+    }
+
+    @Test
+    void deleteEmployeeRunsLifecycleChecksAndPublishesDeletedEvent() throws Exception {
+        String adminJwt = mintJwt(1L, "admin", "ROLE_ADMIN");
+
+        MvcResult empRes = mockMvc.perform(post("/employees")
+                        .header("Authorization", "Bearer " + adminJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "username", "dana",
+                                "password", "password123",
+                                "name", "Dana White",
+                                "email", "dana@example.com",
+                                "hireDate", "2024-04-01"))))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Long empId = objectMapper.readTree(empRes.getResponse().getContentAsString())
+                .get("employee_Id").asLong();
+
+        mockMvc.perform(delete("/employees/" + empId)
+                        .header("Authorization", "Bearer " + adminJwt))
+                .andExpect(status().isNoContent());
+
+        assertThat(employeeRepository.existsById(empId)).isFalse();
+        verify(lifecycleCheckClient).hasAttendanceRecords(empId);
+        verify(lifecycleCheckClient).hasLeaveRequests(empId);
+        verify(lifecycleCheckClient).hasPayslips(empId);
+        verify(kafkaTemplate).send(eq("employee.deleted"), eq(String.valueOf(empId)),
+                argThat(payload -> payload instanceof EmployeeDeletedEvent event
+                        && event.getEmployeeId().equals(empId)));
     }
 
     private String mintJwt(Long uid, String username, String role) {

@@ -57,6 +57,8 @@ employee:
 
 topics:
   employee-created: ${TOPIC_EMPLOYEE_CREATED:employee.created}
+  employee-deleted: ${TOPIC_EMPLOYEE_DELETED:employee.deleted}
+  employee-credential-sync: ${TOPIC_EMPLOYEE_CREDENTIAL_SYNC:employee.credential-sync}
 
 management:
   endpoints:

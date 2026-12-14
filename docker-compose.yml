@@ -15,17 +15,6 @@ services:
       timeout: 5s
       retries: 10
 
-  redis:
-    image: redis:7.4-alpine
-    container_name: ems-redis
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   kafka:
     image: apache/kafka:3.9.0
     container_name: ems-kafka
@@ -34,10 +23,11 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENERS: PLAINTEXT://:29092,PLAINTEXT_HOST://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
@@ -63,8 +53,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+      kafka:
+        condition: service_started
       discovery-server:
         condition: service_healthy
     ports:
@@ -73,10 +63,8 @@ services:
       AUTH_DB_URL: jdbc:mysql://mysql:3306/auth_db?createDatabaseIfNotExist=true
       AUTH_DB_USERNAME: root
       AUTH_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
-      REDIS_HOST: redis
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_URI: http://discovery-server:8761/eureka/
-      AUTH_REDIS_TOKEN_STATE: "true"
       JWT_SECRET: ${JWT_SECRET:-ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
 
   employee-service:
@@ -97,7 +85,7 @@ services:
       EMPLOYEE_DB_URL: jdbc:mysql://mysql:3306/employee_db?createDatabaseIfNotExist=true
       EMPLOYEE_DB_USERNAME: root
       EMPLOYEE_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_URI: http://discovery-server:8761/eureka/
       AUTH_SERVICE_URL: http://auth-service
       ATTENDANCE_CLIENT_ENABLED: "true"
@@ -114,6 +102,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      kafka:
+        condition: service_started
       discovery-server:
         condition: service_healthy
       employee-service:
@@ -124,6 +114,7 @@ services:
       ATTENDANCE_DB_URL: jdbc:mysql://mysql:3306/attendance_db?createDatabaseIfNotExist=true
       ATTENDANCE_DB_USERNAME: root
       ATTENDANCE_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_URI: http://discovery-server:8761/eureka/
       EMPLOYEE_SERVICE_URL: http://employee-service
       LEAVE_SERVICE_URL: http://leave-service
@@ -151,7 +142,7 @@ services:
       LEAVE_DB_URL: jdbc:mysql://mysql:3306/leave_db?createDatabaseIfNotExist=true
       LEAVE_DB_USERNAME: root
       LEAVE_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_URI: http://discovery-server:8761/eureka/
       AUTH_SERVICE_URL: http://auth-service
       EMPLOYEE_SERVICE_URL: http://employee-service
@@ -180,7 +171,7 @@ services:
       PAYROLL_DB_URL: jdbc:mysql://mysql:3306/payroll_db?createDatabaseIfNotExist=true
       PAYROLL_DB_USERNAME: root
       PAYROLL_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_URI: http://discovery-server:8761/eureka/
       EMPLOYEE_SERVICE_URL: http://employee-service
       ATTENDANCE_SERVICE_URL: http://attendance-service
@@ -198,15 +189,13 @@ services:
     ports:
       - "8086:8086"
     environment:
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_URI: http://discovery-server:8761/eureka/
 
   api-gateway:
     build: ./api-gateway
     container_name: ems-api-gateway
     depends_on:
-      redis:
-        condition: service_healthy
       discovery-server:
         condition: service_healthy
       auth-service:
@@ -222,8 +211,6 @@ services:
     ports:
       - "8080:8080"
     environment:
-      SPRING_PROFILES_ACTIVE: docker
-      REDIS_HOST: redis
       EUREKA_URI: http://discovery-server:8761/eureka/
       JWT_SECRET: ${JWT_SECRET:-ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
 

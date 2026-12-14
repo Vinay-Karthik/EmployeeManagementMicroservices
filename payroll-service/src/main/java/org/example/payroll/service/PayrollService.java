@@ -1,6 +1,5 @@
 package org.example.payroll.service;
 
-import lombok.RequiredArgsConstructor;
 import org.example.payroll.client.AttendanceServiceClient;
 import org.example.payroll.client.EmployeeServiceClient;
 import org.example.payroll.client.LeaveServiceClient;
@@ -14,6 +13,7 @@ import org.example.payroll.mapper.PayrollMapper;
 import org.example.payroll.repository.PayslipRepository;
 import org.example.payroll.repository.SalaryStructureRepository;
 import org.example.payroll.security.UserPrincipal;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -29,11 +29,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 @Service
 @Transactional
-@RequiredArgsConstructor
 public class PayrollService {
 
     private final SalaryStructureRepository salaryStructureRepository;
@@ -44,6 +46,28 @@ public class PayrollService {
     private final ApplicationEventPublisher eventPublisher;
     private final PayrollCalculator payrollCalculator;
     private final PayrollMapper payrollMapper;
+    private final Executor asyncClientExecutor;
+
+    public PayrollService(
+            SalaryStructureRepository salaryStructureRepository,
+            PayslipRepository payslipRepository,
+            EmployeeServiceClient employeeServiceClient,
+            AttendanceServiceClient attendanceServiceClient,
+            LeaveServiceClient leaveServiceClient,
+            ApplicationEventPublisher eventPublisher,
+            PayrollCalculator payrollCalculator,
+            PayrollMapper payrollMapper,
+            @Qualifier("asyncClientExecutor") Executor asyncClientExecutor) {
+        this.salaryStructureRepository = salaryStructureRepository;
+        this.payslipRepository = payslipRepository;
+        this.employeeServiceClient = employeeServiceClient;
+        this.attendanceServiceClient = attendanceServiceClient;
+        this.leaveServiceClient = leaveServiceClient;
+        this.eventPublisher = eventPublisher;
+        this.payrollCalculator = payrollCalculator;
+        this.payrollMapper = payrollMapper;
+        this.asyncClientExecutor = asyncClientExecutor;
+    }
 
     public SalaryStructureDto upsertSalaryStructure(Long employeeId, UpsertSalaryStructureRequest request) {
         EmployeeSummary employee = employeeServiceClient.findById(employeeId)
@@ -90,19 +114,29 @@ public class PayrollService {
         LocalDate monthStart = ym.atDay(1);
         LocalDate monthEnd = ym.atEndOfMonth();
 
-        Set<LocalDate> holidays = attendanceServiceClient.findHolidayDatesBetween(monthStart, monthEnd);
-
-        List<LocalDate> workingDatesInMonth = payrollCalculator.getWorkingDates(monthStart, monthEnd, holidays);
-        if (workingDatesInMonth.isEmpty()) {
-            throw new IllegalStateException("No working days found for " + year + "-" + month);
-        }
-
         final LocalDate activeStart = emp.hireDate().isAfter(monthStart) ? emp.hireDate() : monthStart;
         final LocalDate activeEnd = (emp.terminationDate() != null && emp.terminationDate().isBefore(monthEnd))
                 ? emp.terminationDate() : monthEnd;
 
         if (activeEnd.isBefore(activeStart)) {
             throw new IllegalStateException("Employee has no active days in " + year + "-" + month);
+        }
+
+        CompletableFuture<Set<LocalDate>> holidaysFuture = CompletableFuture.supplyAsync(
+                () -> attendanceServiceClient.findHolidayDatesBetween(monthStart, monthEnd), asyncClientExecutor);
+        CompletableFuture<List<AttendanceRecordSummary>> attendanceFuture = CompletableFuture.supplyAsync(
+                () -> attendanceServiceClient.findByEmployeeIdAndDateBetween(emp.id(), activeStart, activeEnd),
+                asyncClientExecutor);
+        CompletableFuture<Set<LeaveType>> unpaidTypesFuture = CompletableFuture.supplyAsync(
+                leaveServiceClient::findUnpaidLeaveTypes, asyncClientExecutor);
+        CompletableFuture<List<LeaveRequestSummary>> approvedLeavesFuture = CompletableFuture.supplyAsync(
+                () -> leaveServiceClient.findApprovedLeavesOverlapping(monthStart, monthEnd), asyncClientExecutor);
+
+        Set<LocalDate> holidays = joinFuture(holidaysFuture);
+
+        List<LocalDate> workingDatesInMonth = payrollCalculator.getWorkingDates(monthStart, monthEnd, holidays);
+        if (workingDatesInMonth.isEmpty()) {
+            throw new IllegalStateException("No working days found for " + year + "-" + month);
         }
 
         List<LocalDate> activeWorkingDates = workingDatesInMonth.stream()
@@ -112,8 +146,7 @@ public class PayrollService {
             throw new IllegalStateException("Employee has no active working days in " + year + "-" + month);
         }
 
-        List<AttendanceRecordSummary> empAttendances = attendanceServiceClient
-                .findByEmployeeIdAndDateBetween(emp.id(), activeStart, activeEnd);
+        List<AttendanceRecordSummary> empAttendances = joinFuture(attendanceFuture);
 
         BigDecimal presentDays = BigDecimal.ZERO;
         BigDecimal absentDays = BigDecimal.ZERO;
@@ -132,10 +165,9 @@ public class PayrollService {
             }
         }
 
-        Set<LeaveType> unpaidLeaveTypes = leaveServiceClient.findUnpaidLeaveTypes();
+        Set<LeaveType> unpaidLeaveTypes = joinFuture(unpaidTypesFuture);
 
-        List<LeaveRequestSummary> unpaidLeaves = leaveServiceClient
-                .findApprovedLeavesOverlapping(monthStart, monthEnd)
+        List<LeaveRequestSummary> unpaidLeaves = joinFuture(approvedLeavesFuture)
                 .stream()
                 .filter(lr -> lr.employeeId().equals(emp.id()))
                 .filter(lr -> unpaidLeaveTypes.contains(lr.leaveType()))
@@ -236,6 +268,17 @@ public class PayrollService {
             }
         }
         return total;
+    }
+
+    private <T> T joinFuture(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException ex) {
+            if (ex.getCause() instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            throw ex;
+        }
     }
 
     private BigDecimal money(BigDecimal value) {

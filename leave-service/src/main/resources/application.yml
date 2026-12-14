@@ -23,6 +23,13 @@ spring:
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
       properties:
         spring.json.add.type.headers: false
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:leave-service}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      auto-startup: ${LEAVE_KAFKA_AUTO_STARTUP:true}
 
 eureka:
   client:
@@ -51,6 +58,7 @@ leave:
 
 topics:
   leave-decision: ${TOPIC_LEAVE_DECISION:leave.decision}
+  employee-deleted: ${TOPIC_EMPLOYEE_DELETED:employee.deleted}
 
 management:
   endpoints:

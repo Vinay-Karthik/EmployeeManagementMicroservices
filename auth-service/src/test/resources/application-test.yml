@@ -11,6 +11,9 @@ spring:
     hibernate:
       ddl-auto: validate
     show-sql: false
+  kafka:
+    listener:
+      auto-startup: false
 
 eureka:
   client:
@@ -23,7 +26,3 @@ security:
     secret: dGVzdC1zZWNyZXQta2V5LWZvci1qdW5pdC10ZXN0cy0xMjM0NTY3OA==
     access-expiration-ms: 900000
     issuer: employee-management-test
-
-auth:
-  redis:
-    token-state-enabled: false

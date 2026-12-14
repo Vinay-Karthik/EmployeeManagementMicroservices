@@ -11,7 +11,6 @@ import org.example.auth.repository.AdminRepository;
 import org.example.auth.repository.UserCredentialRepository;
 import org.example.auth.security.AuthUserDetails;
 import org.example.auth.security.JwtService;
-import org.example.auth.security.TokenStatePublisher;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -27,7 +26,6 @@ public class AuthService {
     private final UserCredentialRepository userCredentialRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
-    private final TokenStatePublisher tokenStatePublisher;
 
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
@@ -44,12 +42,6 @@ public class AuthService {
         if (!userDetails.isEnabled()) {
             throw new BadCredentialsException("User account is disabled");
         }
-
-        tokenStatePublisher.publish(
-                userDetails.getRole(),
-                userDetails.getId(),
-                userDetails.isEnabled(),
-                userDetails.getTokenVersion());
 
         return AuthResponse.builder()
                 .accessToken(jwtService.generateAccessToken(userDetails))
@@ -72,8 +64,7 @@ public class AuthService {
 
             admin.setPassword(passwordEncoder.encode(request.getNewPassword()));
             admin.setTokenVersion(admin.getTokenVersion() + 1);
-            Admin saved = adminRepository.save(admin);
-            tokenStatePublisher.publish(saved.getRole(), saved.getId(), saved.isEnabled(), saved.getTokenVersion());
+            adminRepository.save(admin);
             return;
         }
 
@@ -86,7 +77,6 @@ public class AuthService {
 
         credential.setPassword(passwordEncoder.encode(request.getNewPassword()));
         credential.setTokenVersion(credential.getTokenVersion() + 1);
-        UserCredential saved = userCredentialRepository.save(credential);
-        tokenStatePublisher.publish(saved.getRole(), saved.getSubjectId(), saved.isEnabled(), saved.getTokenVersion());
+        userCredentialRepository.save(credential);
     }
 }

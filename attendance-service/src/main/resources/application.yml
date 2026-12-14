@@ -5,7 +5,7 @@ spring:
   application:
     name: attendance-service
   datasource:
-    url: ${ATTENDANCE_DB_URL:jdbc:mysql://localhost:3306/attendance_db?createDatabaseIfNotExist=true}
+    url: ${ATTENDANCE_DB_URL:jdbc:mysql://localhost:3306/attendance_service_db?createDatabaseIfNotExist=true}
     username: ${ATTENDANCE_DB_USERNAME:root}
     password: ${ATTENDANCE_DB_PASSWORD:123456}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -16,6 +16,18 @@ spring:
     hibernate:
       ddl-auto: validate
     show-sql: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:attendance-service}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      auto-startup: ${ATTENDANCE_KAFKA_AUTO_STARTUP:true}
 
 eureka:
   client:
@@ -44,6 +56,9 @@ clients:
   leave-service:
     enabled: ${LEAVE_CLIENT_ENABLED:true}
     base-url: ${LEAVE_SERVICE_URL:http://leave-service}
+
+topics:
+  leave-decision: ${TOPIC_LEAVE_DECISION:leave.decision}
 
 management:
   endpoints:

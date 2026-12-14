@@ -1,6 +1,5 @@
 package org.example.attendance.service;
 
-import lombok.RequiredArgsConstructor;
 import org.example.attendance.client.EmployeeServiceClient;
 import org.example.attendance.client.LeaveServiceClient;
 import org.example.attendance.dto.*;
@@ -12,6 +11,7 @@ import org.example.attendance.exception.ResourceNotFoundException;
 import org.example.attendance.mapper.AttendanceMapper;
 import org.example.attendance.repository.AttendanceRepository;
 import org.example.attendance.security.UserPrincipal;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -25,11 +25,13 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.YearMonth;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 @Service
 @Transactional
-@RequiredArgsConstructor
 public class AttendanceService {
 
     private static final String LEAVE_ATTENDANCE_MARKER = "LEAVE_SYSTEM";
@@ -39,6 +41,22 @@ public class AttendanceService {
     private final HolidayService holidayService;
     private final LeaveServiceClient leaveServiceClient;
     private final AttendanceMapper attendanceMapper;
+    private final Executor asyncClientExecutor;
+
+    public AttendanceService(
+            AttendanceRepository attendanceRepository,
+            EmployeeServiceClient employeeServiceClient,
+            HolidayService holidayService,
+            LeaveServiceClient leaveServiceClient,
+            AttendanceMapper attendanceMapper,
+            @Qualifier("asyncClientExecutor") Executor asyncClientExecutor) {
+        this.attendanceRepository = attendanceRepository;
+        this.employeeServiceClient = employeeServiceClient;
+        this.holidayService = holidayService;
+        this.leaveServiceClient = leaveServiceClient;
+        this.attendanceMapper = attendanceMapper;
+        this.asyncClientExecutor = asyncClientExecutor;
+    }
 
     @Value("${attendance.late-threshold:09:00:00}")
     private LocalTime lateThreshold;
@@ -285,13 +303,18 @@ public class AttendanceService {
             return 0;
         }
 
-        List<EmployeeSummary> activeEmployees = employeeServiceClient.findActiveEmployeesOnDate(date);
+        CompletableFuture<List<EmployeeSummary>> activeEmployeesFuture = CompletableFuture.supplyAsync(
+                () -> employeeServiceClient.findActiveEmployeesOnDate(date), asyncClientExecutor);
+        CompletableFuture<Set<Long>> approvedLeaveEmployeeIdsFuture = CompletableFuture.supplyAsync(
+                () -> leaveServiceClient.findApprovedLeaveEmployeeIdsOnDate(date), asyncClientExecutor);
+
+        List<EmployeeSummary> activeEmployees = joinFuture(activeEmployeesFuture);
         if (activeEmployees.isEmpty()) {
             return 0;
         }
 
         Set<Long> recordedEmployeeIds = attendanceRepository.findEmployeeIdsByDate(date);
-        Set<Long> approvedLeaveEmployeeIds = leaveServiceClient.findApprovedLeaveEmployeeIdsOnDate(date);
+        Set<Long> approvedLeaveEmployeeIds = joinFuture(approvedLeaveEmployeeIdsFuture);
 
         List<Attendance> toSave = new ArrayList<>();
         for (EmployeeSummary emp : activeEmployees) {
@@ -390,6 +413,17 @@ public class AttendanceService {
     private void checkEmployeeAccess(Long employeeId, UserPrincipal currentUser) {
         if (!currentUser.isAdmin() && !employeeId.equals(currentUser.getId())) {
             throw new AccessDeniedException("You do not have permission to access another user's attendance");
+        }
+    }
+
+    private <T> T joinFuture(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException ex) {
+            if (ex.getCause() instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            throw ex;
         }
     }
 

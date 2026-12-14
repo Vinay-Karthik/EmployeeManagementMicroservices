@@ -1,26 +1,28 @@
 package org.example.auth.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.example.auth.dto.SyncCredentialRequest;
 import org.example.auth.entity.Role;
 import org.example.auth.entity.UserCredential;
+import org.example.auth.event.EmployeeCredentialSyncEvent;
 import org.example.auth.exception.DuplicateResourceException;
 import org.example.auth.repository.AdminRepository;
 import org.example.auth.repository.UserCredentialRepository;
-import org.example.auth.security.TokenStatePublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
+import java.util.Optional;
 
 @Service
 @Transactional
 @RequiredArgsConstructor
+@Slf4j
 public class CredentialSyncService {
 
     private final AdminRepository adminRepository;
     private final UserCredentialRepository userCredentialRepository;
-    private final TokenStatePublisher tokenStatePublisher;
 
     public void upsert(SyncCredentialRequest request) {
         String username = request.getUsername().trim();
@@ -52,15 +54,36 @@ public class CredentialSyncService {
             credential.setTokenVersion(request.getTokenVersion());
         }
 
-        UserCredential saved = userCredentialRepository.save(credential);
-        tokenStatePublisher.publish(saved.getRole(), saved.getSubjectId(), saved.isEnabled(), saved.getTokenVersion());
+        userCredentialRepository.save(credential);
+    }
+
+    public void upsertFromEvent(EmployeeCredentialSyncEvent event) {
+        Optional<UserCredential> existingOpt = userCredentialRepository.findBySubjectId(event.getSubjectId());
+        if (existingOpt.isPresent()
+                && event.getTokenVersion() != null
+                && event.getTokenVersion() < existingOpt.get().getTokenVersion()) {
+            log.info("Ignoring stale credential sync event for subjectId {} (event tokenVersion={}, current={})",
+                    event.getSubjectId(), event.getTokenVersion(), existingOpt.get().getTokenVersion());
+            return;
+        }
+        if (existingOpt.isEmpty() && (event.getPasswordHash() == null || event.getPasswordHash().isBlank())) {
+            log.warn("Ignoring credential sync event for unknown/deleted subjectId {} without passwordHash",
+                    event.getSubjectId());
+            return;
+        }
+        upsert(SyncCredentialRequest.builder()
+                .subjectId(event.getSubjectId())
+                .username(event.getUsername())
+                .email(event.getEmail())
+                .passwordHash(event.getPasswordHash())
+                .enabled(event.getEnabled())
+                .tokenVersion(event.getTokenVersion())
+                .build());
     }
 
     public void deleteBySubjectId(Long subjectId) {
-        userCredentialRepository.findBySubjectId(subjectId).ifPresent(cred -> {
-            tokenStatePublisher.publish(cred.getRole(), cred.getSubjectId(), false, cred.getTokenVersion() + 1);
-            userCredentialRepository.deleteBySubjectId(subjectId);
-        });
+        userCredentialRepository.findBySubjectId(subjectId)
+                .ifPresent(cred -> userCredentialRepository.deleteBySubjectId(subjectId));
     }
 
     @Transactional(readOnly = true)

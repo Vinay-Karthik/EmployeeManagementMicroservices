@@ -1,2 +1,0 @@
-ALTER TABLE admins ADD COLUMN token_version INT NOT NULL DEFAULT 0;
-ALTER TABLE employees ADD COLUMN token_version INT NOT NULL DEFAULT 0;

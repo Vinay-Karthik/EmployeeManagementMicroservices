@@ -14,7 +14,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Slf4j
 public class LeaveDecisionKafkaRelay {
 
-    private final ObjectProvider<KafkaTemplate<String, LeaveDecisionEvent>> kafkaTemplateProvider;
+    private final ObjectProvider<KafkaTemplate<String, Object>> kafkaTemplateProvider;
 
     @Value("${leave.kafka.enabled:true}")
     private boolean kafkaEnabled;
@@ -28,7 +28,7 @@ public class LeaveDecisionKafkaRelay {
             log.debug("Kafka publishing disabled; skipping event for leaveRequest {}", event.getLeaveRequestId());
             return;
         }
-        KafkaTemplate<String, LeaveDecisionEvent> kafkaTemplate = kafkaTemplateProvider.getIfAvailable();
+        KafkaTemplate<String, Object> kafkaTemplate = kafkaTemplateProvider.getIfAvailable();
         if (kafkaTemplate == null) {
             log.warn("KafkaTemplate not available; skipping event for leaveRequest {}", event.getLeaveRequestId());
             return;

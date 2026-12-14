@@ -54,26 +54,6 @@ public class EmployeeLifecycleCheckClient {
         return queryExists(payrollClient, "/internal/payroll/payslips/exists/employee/{id}", employeeId);
     }
 
-    public void deleteLeaveBalances(Long employeeId) {
-        if (!leaveEnabled) {
-            return;
-        }
-        leaveClient.delete()
-                .uri("/internal/leaves/balances/employee/{id}", employeeId)
-                .retrieve()
-                .toBodilessEntity();
-    }
-
-    public void deleteSalaryStructure(Long employeeId) {
-        if (!payrollEnabled) {
-            return;
-        }
-        payrollClient.delete()
-                .uri("/internal/payroll/salary-structures/employee/{id}", employeeId)
-                .retrieve()
-                .toBodilessEntity();
-    }
-
     private boolean queryExists(RestClient client, String uriTemplate, Long employeeId) {
         Map<String, Boolean> body = client.get()
                 .uri(uriTemplate, employeeId)

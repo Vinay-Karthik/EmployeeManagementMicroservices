@@ -7,7 +7,12 @@ import org.example.leave.client.EmployeeServiceClient;
 import org.example.leave.dto.AdminSummary;
 import org.example.leave.dto.EmployeeSummary;
 import org.example.leave.entity.EmploymentStatus;
+import org.example.leave.entity.LeaveBalance;
+import org.example.leave.entity.LeaveStatus;
+import org.example.leave.entity.LeaveType;
 import org.example.leave.entity.Role;
+import org.example.leave.event.EmployeeDeletedEvent;
+import org.example.leave.event.EmployeeDeletedKafkaListener;
 import org.example.leave.event.LeaveDecisionEvent;
 import org.example.leave.repository.LeaveBalanceRepository;
 import org.example.leave.repository.LeaveRequestRepository;
@@ -23,13 +28,18 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.math.BigDecimal;
+import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -54,6 +64,9 @@ class LeaveServiceIntegrationTest {
     @Autowired
     private LeaveBalanceRepository leaveBalanceRepository;
 
+    @Autowired
+    private EmployeeDeletedKafkaListener employeeDeletedKafkaListener;
+
     @MockitoBean
     private EmployeeServiceClient employeeServiceClient;
 
@@ -64,7 +77,7 @@ class LeaveServiceIntegrationTest {
     private AttendanceHolidayClient attendanceHolidayClient;
 
     @MockitoBean
-    private KafkaTemplate<String, LeaveDecisionEvent> kafkaTemplate;
+    private KafkaTemplate<String, Object> kafkaTemplate;
 
     private EmployeeSummary aliceSummary;
     private AdminSummary adminSummary;
@@ -86,12 +99,12 @@ class LeaveServiceIntegrationTest {
         when(authAdminClient.findById(1L)).thenReturn(Optional.of(adminSummary));
         when(authAdminClient.findByIds(anyCollection())).thenReturn(Map.of(1L, adminSummary));
         when(attendanceHolidayClient.findHolidayDatesBetween(any(), any())).thenReturn(Set.of());
-        when(kafkaTemplate.send(anyString(), anyString(), any(LeaveDecisionEvent.class)))
+        when(kafkaTemplate.send(anyString(), anyString(), any()))
                 .thenReturn(CompletableFuture.completedFuture(null));
     }
 
     @Test
-    void applyApproveAndInternalEndpointsWork() throws Exception {
+    void applyApproveCancelAndInternalEndpointsWork() throws Exception {
         // Seeded policies exist from Flyway V1
         mockMvc.perform(get("/leaves/policies")
                         .header("X-User-Id", "10")
@@ -100,7 +113,16 @@ class LeaveServiceIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(5));
 
-        // Employee applies for 2 working days (Mon-Tue 2025-05-05..2025-05-06)
+        LocalDate nextMonday = LocalDate.now().plusMonths(1).with(TemporalAdjusters.next(DayOfWeek.MONDAY));
+        LocalDate nextTuesday = nextMonday.plusDays(1);
+        if (nextMonday.getYear() != nextTuesday.getYear()) {
+            nextMonday = nextMonday.plusWeeks(1);
+            nextTuesday = nextMonday.plusDays(1);
+        }
+        LocalDate finalStart = nextMonday;
+        LocalDate finalEnd = nextTuesday;
+
+        // Employee applies for 2 future working days
         MvcResult applyRes = mockMvc.perform(post("/leaves")
                         .header("X-User-Id", "10")
                         .header("X-Username", "alice")
@@ -108,8 +130,8 @@ class LeaveServiceIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "leaveType", "ANNUAL",
-                                "startDate", "2025-05-05",
-                                "endDate", "2025-05-06",
+                                "startDate", finalStart.toString(),
+                                "endDate", finalEnd.toString(),
                                 "halfDay", false,
                                 "reason", "Family trip"))))
                 .andExpect(status().isCreated())
@@ -127,7 +149,7 @@ class LeaveServiceIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value("Only admins are allowed to perform this action"));
 
-        // Admin approves leave -> syncs attendance & publishes Kafka leave.decision event
+        // Admin approves leave -> publishes enriched Kafka leave.decision event (no sync attendance HTTP call)
         mockMvc.perform(patch("/leaves/" + requestId + "/approve")
                         .header("X-User-Id", "1")
                         .header("X-Username", "admin")
@@ -138,14 +160,16 @@ class LeaveServiceIntegrationTest {
                 .andExpect(jsonPath("$.status").value("APPROVED"))
                 .andExpect(jsonPath("$.approverName").value("System Admin"));
 
-        verify(attendanceHolidayClient).syncApprovedLeave(eq(10L), any(), eq(false),
-                eq(List.of(LocalDate.of(2025, 5, 5), LocalDate.of(2025, 5, 6))));
         verify(kafkaTemplate).send(eq("leave.decision"), eq(String.valueOf(requestId)),
-                argThat(event -> event.getLeaveRequestId().equals(requestId)
+                argThat(payload -> payload instanceof LeaveDecisionEvent event
+                        && event.getLeaveRequestId().equals(requestId)
+                        && event.getStatus() == LeaveStatus.APPROVED
+                        && !event.isHalfDay()
+                        && List.of(finalStart, finalEnd).equals(event.getWorkingDates())
                         && "alice@example.com".equals(event.getEmployeeEmail())));
 
         // Internal endpoints for attendance-service and payroll-service
-        mockMvc.perform(get("/internal/leaves/approved-employee-ids").param("date", "2025-05-05"))
+        mockMvc.perform(get("/internal/leaves/approved-employee-ids").param("date", finalStart.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0]").value(10));
 
@@ -154,9 +178,41 @@ class LeaveServiceIntegrationTest {
                 .andExpect(jsonPath("$[0]").value("UNPAID"));
 
         mockMvc.perform(get("/internal/leaves/approved-overlapping")
-                        .param("startDate", "2025-05-01")
-                        .param("endDate", "2025-05-31"))
+                        .param("startDate", finalStart.minusDays(1).toString())
+                        .param("endDate", finalEnd.plusDays(1).toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(requestId));
+
+        // Employee cancels approved future leave -> publishes CANCELLED event
+        mockMvc.perform(patch("/leaves/" + requestId + "/cancel")
+                        .header("X-User-Id", "10")
+                        .header("X-Username", "alice")
+                        .header("X-User-Role", "ROLE_EMPLOYEE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        verify(kafkaTemplate).send(eq("leave.decision"), eq(String.valueOf(requestId)),
+                argThat(payload -> payload instanceof LeaveDecisionEvent event
+                        && event.getLeaveRequestId().equals(requestId)
+                        && event.getStatus() == LeaveStatus.CANCELLED));
+    }
+
+    @Test
+    void employeeDeletedListenerRemovesLeaveBalancesIdempotently() {
+        leaveBalanceRepository.save(LeaveBalance.builder()
+                .employeeId(10L)
+                .leaveType(LeaveType.ANNUAL)
+                .leaveYear(2025)
+                .allocatedDays(BigDecimal.valueOf(20).setScale(2))
+                .usedDays(BigDecimal.ZERO.setScale(2))
+                .pendingDays(BigDecimal.ZERO.setScale(2))
+                .build());
+
+        employeeDeletedKafkaListener.handleEmployeeDeleted(new EmployeeDeletedEvent(10L, Instant.now()));
+        assertThat(leaveBalanceRepository.findByEmployeeIdAndLeaveYearOrderByLeaveTypeAsc(10L, 2025)).isEmpty();
+
+        // Idempotent replay
+        employeeDeletedKafkaListener.handleEmployeeDeleted(new EmployeeDeletedEvent(10L, Instant.now()));
+        assertThat(leaveBalanceRepository.findByEmployeeIdAndLeaveYearOrderByLeaveTypeAsc(10L, 2025)).isEmpty();
     }
 }

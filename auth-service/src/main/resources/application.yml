@@ -16,12 +16,18 @@ spring:
     hibernate:
       ddl-auto: validate
     show-sql: false
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:auth-service}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      auto-startup: ${AUTH_KAFKA_AUTO_STARTUP:true}
 
 eureka:
   client:
@@ -37,9 +43,9 @@ security:
     access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000}
     issuer: ${JWT_ISSUER:employee-management}
 
-auth:
-  redis:
-    token-state-enabled: ${AUTH_REDIS_TOKEN_STATE:false}
+topics:
+  employee-deleted: ${TOPIC_EMPLOYEE_DELETED:employee.deleted}
+  employee-credential-sync: ${TOPIC_EMPLOYEE_CREDENTIAL_SYNC:employee.credential-sync}
 
 management:
   endpoints:

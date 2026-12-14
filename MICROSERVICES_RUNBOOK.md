@@ -5,12 +5,12 @@
 | Service | Folder | Port | Database | Purpose |
 | --- | --- | --- | --- | --- |
 | Discovery Server | `discovery-server/` | `8761` | — | Netflix Eureka service registry |
-| API Gateway | `api-gateway/` | `8080` | Redis | JWT verification, Redis token-state check, rate limiting, routing |
-| Auth Service | `auth-service/` | `8081` | `auth_db` | Login, JWT minting, Redis token state, admin accounts, internal credential/admin APIs |
-| Employee Service | `employee-service/` | `8082` | `employee_db` | Employees, departments, profile/password sync, `employee.created` Kafka producer |
-| Attendance Service | `attendance-service/` | `8083` | `attendance_db` | Check-in/out, manual attendance, holidays (Caffeine), absent scheduler |
-| Leave Service | `leave-service/` | `8084` | `leave_db` | Leave policies (Caffeine), balances, requests, `leave.decision` Kafka producer |
-| Payroll Service | `payroll-service/` | `8085` | `payroll_db` | Salary structures, payroll generation, `payslip.generated` Kafka producer |
+| API Gateway | `api-gateway/` | `8080` | — | JWT verification, routing |
+| Auth Service | `auth-service/` | `8081` | `auth_db` | Login, JWT minting, admin accounts, Kafka consumer (`employee.credential-sync`, `employee.deleted`) |
+| Employee Service | `employee-service/` | `8082` | `employee_db` | Employees, departments, Kafka producer (`employee.created`, `employee.credential-sync`, `employee.deleted`) |
+| Attendance Service | `attendance-service/` | `8083` | `attendance_db` | Check-in/out, manual attendance, holidays (Caffeine), absent scheduler, `leave.decision` Kafka consumer |
+| Leave Service | `leave-service/` | `8084` | `leave_db` | Leave policies (Caffeine), balances, requests, `leave.decision` Kafka producer, `employee.deleted` consumer |
+| Payroll Service | `payroll-service/` | `8085` | `payroll_db` | Salary structures, payroll generation, `payslip.generated` Kafka producer, `employee.deleted` consumer |
 | Notification Service | `notification-service/` | `8086` | — | Kafka consumer for `employee.created`, `leave.decision`, `payslip.generated` |
 
 ## API Gateway Routes (`:8080`)
@@ -42,7 +42,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-and-test.ps1 -SkipPacka
 ## Run Full Stack with Docker Compose
 
 1. Build all service JARs first (`.\scripts\build-and-test.ps1`).
-2. Start MySQL, Redis, Kafka, Discovery Server, all domain services, Notification Service, and API Gateway:
+2. Start MySQL, Kafka, Discovery Server, all domain services, Notification Service, and API Gateway:
 
 ```powershell
 docker compose up --build

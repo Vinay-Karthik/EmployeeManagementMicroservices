@@ -1,6 +1,5 @@
 package org.example.leave.service;
 
-import lombok.RequiredArgsConstructor;
 import org.example.leave.client.AttendanceHolidayClient;
 import org.example.leave.client.AuthAdminClient;
 import org.example.leave.client.EmployeeServiceClient;
@@ -13,6 +12,7 @@ import org.example.leave.repository.LeaveBalanceRepository;
 import org.example.leave.repository.LeavePolicyRepository;
 import org.example.leave.repository.LeaveRequestRepository;
 import org.example.leave.security.UserPrincipal;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.ApplicationEventPublisher;
@@ -28,11 +28,13 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 @Service
 @Transactional
-@RequiredArgsConstructor
 public class LeaveService {
 
     private final LeavePolicyRepository leavePolicyRepository;
@@ -43,6 +45,28 @@ public class LeaveService {
     private final AttendanceHolidayClient attendanceHolidayClient;
     private final ApplicationEventPublisher eventPublisher;
     private final LeaveMapper leaveMapper;
+    private final Executor asyncClientExecutor;
+
+    public LeaveService(
+            LeavePolicyRepository leavePolicyRepository,
+            LeaveBalanceRepository leaveBalanceRepository,
+            LeaveRequestRepository leaveRequestRepository,
+            EmployeeServiceClient employeeServiceClient,
+            AuthAdminClient authAdminClient,
+            AttendanceHolidayClient attendanceHolidayClient,
+            ApplicationEventPublisher eventPublisher,
+            LeaveMapper leaveMapper,
+            @Qualifier("asyncClientExecutor") Executor asyncClientExecutor) {
+        this.leavePolicyRepository = leavePolicyRepository;
+        this.leaveBalanceRepository = leaveBalanceRepository;
+        this.leaveRequestRepository = leaveRequestRepository;
+        this.employeeServiceClient = employeeServiceClient;
+        this.authAdminClient = authAdminClient;
+        this.attendanceHolidayClient = attendanceHolidayClient;
+        this.eventPublisher = eventPublisher;
+        this.leaveMapper = leaveMapper;
+        this.asyncClientExecutor = asyncClientExecutor;
+    }
 
     @Transactional(readOnly = true)
     @Cacheable("leavePolicies")
@@ -201,8 +225,7 @@ public class LeaveService {
 
         LeaveRequest saved = leaveRequestRepository.save(leaveRequest);
         if (initialStatus == LeaveStatus.APPROVED) {
-            attendanceHolidayClient.syncApprovedLeave(saved.getEmployeeId(), saved.getLeaveType(), saved.isHalfDay(), workingDates);
-            publishDecisionEvent(saved, employee, "System");
+            publishDecisionEvent(saved, employee, "System", saved.isHalfDay(), workingDates);
         }
         return leaveMapper.toRequestDto(saved, employee, null, null);
     }
@@ -240,14 +263,10 @@ public class LeaveService {
         leaveRequest.setDecidedAt(Instant.now());
 
         LeaveRequest saved = leaveRequestRepository.save(leaveRequest);
-        attendanceHolidayClient.syncApprovedLeave(
-                saved.getEmployeeId(),
-                saved.getLeaveType(),
-                saved.isHalfDay(),
-                getWorkingDates(saved.getStartDate(), saved.getEndDate()));
+        List<LocalDate> workingDates = getWorkingDates(saved.getStartDate(), saved.getEndDate());
 
         EmployeeSummary emp = employeeServiceClient.findById(saved.getEmployeeId()).orElse(null);
-        publishDecisionEvent(saved, emp, approverAdmin.name());
+        publishDecisionEvent(saved, emp, approverAdmin.name(), saved.isHalfDay(), workingDates);
         return leaveMapper.toRequestDto(saved, emp, null, approverAdmin);
     }
 
@@ -284,7 +303,7 @@ public class LeaveService {
 
         LeaveRequest saved = leaveRequestRepository.save(leaveRequest);
         EmployeeSummary emp = employeeServiceClient.findById(saved.getEmployeeId()).orElse(null);
-        publishDecisionEvent(saved, emp, approverAdmin.name());
+        publishDecisionEvent(saved, emp, approverAdmin.name(), saved.isHalfDay(), List.of());
         return leaveMapper.toRequestDto(saved, emp, null, approverAdmin);
     }
 
@@ -315,16 +334,22 @@ public class LeaveService {
             balance.setPendingDays(balance.getPendingDays().subtract(leaveRequest.getTotalDays()).max(BigDecimal.ZERO));
         } else {
             balance.setUsedDays(balance.getUsedDays().subtract(leaveRequest.getTotalDays()).max(BigDecimal.ZERO));
-            attendanceHolidayClient.removeSyncedLeaveAttendance(
-                    leaveRequest.getEmployeeId(),
-                    leaveRequest.getStartDate(),
-                    leaveRequest.getEndDate());
         }
         leaveBalanceRepository.save(balance);
 
         leaveRequest.setStatus(LeaveStatus.CANCELLED);
         LeaveRequest saved = leaveRequestRepository.save(leaveRequest);
-        return mapSingleWithDetails(saved);
+
+        EmployeeSummary emp = employeeServiceClient.findById(saved.getEmployeeId()).orElse(null);
+        publishDecisionEvent(saved, emp, currentUser.getUsername(), saved.isHalfDay(), List.of());
+
+        EmployeeSummary approverEmp = saved.getApproverId() != null
+                ? employeeServiceClient.findById(saved.getApproverId()).orElse(null)
+                : null;
+        AdminSummary approverAdmin = saved.getApproverAdminId() != null
+                ? authAdminClient.findById(saved.getApproverAdminId()).orElse(null)
+                : null;
+        return leaveMapper.toRequestDto(saved, emp, approverEmp, approverAdmin);
     }
 
     @Transactional(readOnly = true)
@@ -377,17 +402,6 @@ public class LeaveService {
                 .toList();
     }
 
-    private LeaveRequestDto mapSingleWithDetails(LeaveRequest req) {
-        EmployeeSummary emp = employeeServiceClient.findById(req.getEmployeeId()).orElse(null);
-        EmployeeSummary approverEmp = req.getApproverId() != null
-                ? employeeServiceClient.findById(req.getApproverId()).orElse(null)
-                : null;
-        AdminSummary approverAdmin = req.getApproverAdminId() != null
-                ? authAdminClient.findById(req.getApproverAdminId()).orElse(null)
-                : null;
-        return leaveMapper.toRequestDto(req, emp, approverEmp, approverAdmin);
-    }
-
     private Page<LeaveRequestDto> mapPageWithDetails(Page<LeaveRequest> page) {
         List<LeaveRequest> content = page.getContent();
         if (content.isEmpty()) {
@@ -406,8 +420,13 @@ public class LeaveService {
             }
         }
 
-        Map<Long, EmployeeSummary> employeesById = employeeServiceClient.findByIds(employeeIds);
-        Map<Long, AdminSummary> adminsById = authAdminClient.findByIds(adminIds);
+        CompletableFuture<Map<Long, EmployeeSummary>> employeesFuture = CompletableFuture.supplyAsync(
+                () -> employeeServiceClient.findByIds(employeeIds), asyncClientExecutor);
+        CompletableFuture<Map<Long, AdminSummary>> adminsFuture = CompletableFuture.supplyAsync(
+                () -> authAdminClient.findByIds(adminIds), asyncClientExecutor);
+
+        Map<Long, EmployeeSummary> employeesById = joinFuture(employeesFuture);
+        Map<Long, AdminSummary> adminsById = joinFuture(adminsFuture);
 
         return page.map(r -> leaveMapper.toRequestDto(
                 r,
@@ -416,7 +435,12 @@ public class LeaveService {
                 r.getApproverAdminId() != null ? adminsById.get(r.getApproverAdminId()) : null));
     }
 
-    private void publishDecisionEvent(LeaveRequest leaveRequest, EmployeeSummary emp, String approverName) {
+    private void publishDecisionEvent(
+            LeaveRequest leaveRequest,
+            EmployeeSummary emp,
+            String approverName,
+            boolean halfDay,
+            List<LocalDate> workingDates) {
         eventPublisher.publishEvent(LeaveDecisionEvent.builder()
                 .leaveRequestId(leaveRequest.getId())
                 .employeeId(leaveRequest.getEmployeeId())
@@ -425,6 +449,8 @@ public class LeaveService {
                 .leaveType(leaveRequest.getLeaveType())
                 .startDate(leaveRequest.getStartDate())
                 .endDate(leaveRequest.getEndDate())
+                .halfDay(halfDay)
+                .workingDates(workingDates)
                 .totalDays(leaveRequest.getTotalDays())
                 .status(leaveRequest.getStatus())
                 .approverName(approverName)
@@ -475,6 +501,17 @@ public class LeaveService {
     private void checkCanApproveOrReject(UserPrincipal currentUser) {
         if (!currentUser.isAdmin()) {
             throw new AccessDeniedException("Only admins can approve or reject leave requests");
+        }
+    }
+
+    private <T> T joinFuture(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException ex) {
+            if (ex.getCause() instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            throw ex;
         }
     }
 

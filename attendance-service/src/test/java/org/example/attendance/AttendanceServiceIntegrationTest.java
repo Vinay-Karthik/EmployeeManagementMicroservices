@@ -1,11 +1,15 @@
 package org.example.attendance;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.example.attendance.client.EmployeeServiceClient;
 import org.example.attendance.client.LeaveServiceClient;
 import org.example.attendance.dto.EmployeeSummary;
+import org.example.attendance.entity.AttendanceStatus;
 import org.example.attendance.entity.EmploymentStatus;
 import org.example.attendance.entity.Role;
+import org.example.attendance.event.LeaveDecisionEvent;
+import org.example.attendance.event.LeaveDecisionKafkaListener;
 import org.example.attendance.repository.AttendanceRepository;
 import org.example.attendance.repository.HolidayRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.kafka.support.converter.RecordMessageConverter;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -24,6 +29,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.when;
@@ -47,6 +53,12 @@ class AttendanceServiceIntegrationTest {
 
     @Autowired
     private HolidayRepository holidayRepository;
+
+    @Autowired
+    private LeaveDecisionKafkaListener leaveDecisionKafkaListener;
+
+    @Autowired
+    private RecordMessageConverter recordMessageConverter;
 
     @MockitoBean
     private EmployeeServiceClient employeeServiceClient;
@@ -165,5 +177,55 @@ class AttendanceServiceIntegrationTest {
         mockMvc.perform(get("/internal/attendance/exists/employee/10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.exists").value(false));
+    }
+
+    @Test
+    void leaveDecisionKafkaListenerSyncsAndRemovesLeaveAttendance() throws Exception {
+        String approvedJson = """
+                {
+                  "leaveRequestId": 55,
+                  "employeeId": 10,
+                  "employeeName": "Alice Smith",
+                  "employeeEmail": "alice@example.com",
+                  "leaveType": "ANNUAL",
+                  "startDate": "2025-06-02",
+                  "endDate": "2025-06-03",
+                  "halfDay": false,
+                  "workingDates": ["2025-06-02", "2025-06-03"],
+                  "totalDays": 2.00,
+                  "status": "APPROVED",
+                  "approverName": "System Admin"
+                }
+                """;
+        org.springframework.messaging.Message<?> message = recordMessageConverter.toMessage(
+                new ConsumerRecord<>("leave.decision", 0, 0L, "55", approvedJson),
+                null,
+                null,
+                LeaveDecisionEvent.class);
+        assertThat(message).isNotNull();
+        assertThat(message.getPayload()).isInstanceOf(LeaveDecisionEvent.class);
+
+        LeaveDecisionEvent approvedEvent = (LeaveDecisionEvent) message.getPayload();
+        leaveDecisionKafkaListener.handleLeaveDecision(approvedEvent);
+        // Idempotent replay
+        leaveDecisionKafkaListener.handleLeaveDecision(approvedEvent);
+
+        var synced = attendanceRepository.findByEmployeeIdAndDateBetween(
+                10L, LocalDate.of(2025, 6, 2), LocalDate.of(2025, 6, 3));
+        assertThat(synced).hasSize(2);
+        assertThat(synced).allMatch(a -> a.getStatus() == AttendanceStatus.ON_LEAVE);
+
+        LeaveDecisionEvent cancelledEvent = LeaveDecisionEvent.builder()
+                .leaveRequestId(55L)
+                .employeeId(10L)
+                .leaveType("ANNUAL")
+                .startDate(LocalDate.of(2025, 6, 2))
+                .endDate(LocalDate.of(2025, 6, 3))
+                .status("CANCELLED")
+                .build();
+        leaveDecisionKafkaListener.handleLeaveDecision(cancelledEvent);
+
+        assertThat(attendanceRepository.findByEmployeeIdAndDateBetween(
+                10L, LocalDate.of(2025, 6, 2), LocalDate.of(2025, 6, 3))).isEmpty();
     }
 }

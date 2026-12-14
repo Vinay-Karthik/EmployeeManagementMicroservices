@@ -4,10 +4,6 @@ server:
 spring:
   application:
     name: api-gateway
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
   cloud:
     gateway:
       routes:
@@ -90,10 +86,6 @@ security:
   jwt:
     secret: ${JWT_SECRET:ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
     issuer: ${JWT_ISSUER:employee-management}
-
-gateway:
-  redis:
-    token-check-enabled: ${GATEWAY_REDIS_TOKEN_CHECK:false}
 
 management:
   endpoints:

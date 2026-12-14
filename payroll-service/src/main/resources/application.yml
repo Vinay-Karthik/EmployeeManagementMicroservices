@@ -23,6 +23,13 @@ spring:
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
       properties:
         spring.json.add.type.headers: false
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:payroll-service}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      auto-startup: ${PAYROLL_KAFKA_AUTO_STARTUP:true}
 
 eureka:
   client:
@@ -51,6 +58,7 @@ payroll:
 
 topics:
   payslip-generated: ${TOPIC_PAYSLIP_GENERATED:payslip.generated}
+  employee-deleted: ${TOPIC_EMPLOYEE_DELETED:employee.deleted}
 
 management:
   endpoints:

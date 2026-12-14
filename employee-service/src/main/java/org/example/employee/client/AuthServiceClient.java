@@ -1,6 +1,5 @@
 package org.example.employee.client;
 
-import lombok.extern.slf4j.Slf4j;
 import org.example.employee.dto.CredentialExistsResponse;
 import org.example.employee.dto.SyncCredentialRequest;
 import org.example.employee.exception.DuplicateResourceException;
@@ -11,7 +10,6 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 @Component
-@Slf4j
 public class AuthServiceClient {
 
     private final RestClient restClient;
@@ -80,20 +78,6 @@ public class AuthServiceClient {
                     .toBodilessEntity();
         } catch (HttpClientErrorException.Conflict ex) {
             throw new DuplicateResourceException("Username or email is already registered in auth-service");
-        }
-    }
-
-    public void deleteCredential(Long subjectId) {
-        if (!enabled) {
-            return;
-        }
-        try {
-            restClient.delete()
-                    .uri("/internal/credentials/{subjectId}", subjectId)
-                    .retrieve()
-                    .toBodilessEntity();
-        } catch (Exception ex) {
-            log.warn("Failed to delete credential in auth-service for subjectId {}: {}", subjectId, ex.getMessage());
         }
     }
 }

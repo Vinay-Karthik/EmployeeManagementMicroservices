@@ -9,6 +9,7 @@ import org.example.leave.entity.LeaveType;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 @Data
 @Builder
@@ -23,6 +24,8 @@ public class LeaveDecisionEvent {
     private LeaveType leaveType;
     private LocalDate startDate;
     private LocalDate endDate;
+    private boolean halfDay;
+    private List<LocalDate> workingDates;
     private BigDecimal totalDays;
     private LeaveStatus status;
     private String approverName;

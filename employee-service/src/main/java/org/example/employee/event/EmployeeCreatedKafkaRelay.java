@@ -14,7 +14,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Slf4j
 public class EmployeeCreatedKafkaRelay {
 
-    private final ObjectProvider<KafkaTemplate<String, EmployeeCreatedEvent>> kafkaTemplateProvider;
+    private final ObjectProvider<KafkaTemplate<String, Object>> kafkaTemplateProvider;
 
     @Value("${employee.kafka.enabled:true}")
     private boolean kafkaEnabled;
@@ -28,7 +28,7 @@ public class EmployeeCreatedKafkaRelay {
             log.debug("Kafka publishing disabled; skipping event for employee {}", event.getEmployeeId());
             return;
         }
-        KafkaTemplate<String, EmployeeCreatedEvent> kafkaTemplate = kafkaTemplateProvider.getIfAvailable();
+        KafkaTemplate<String, Object> kafkaTemplate = kafkaTemplateProvider.getIfAvailable();
         if (kafkaTemplate == null) {
             log.warn("KafkaTemplate not available; skipping event for employee {}", event.getEmployeeId());
             return;
