@@ -47,6 +47,10 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long> {
 
     boolean existsByUsername(String username);
 
+    Optional<Employee> findByKeycloakId(String keycloakId);
+
+    Optional<Employee> findByUsername(String username);
+
     boolean existsByEmailIgnoreCase(String email);
 
     boolean existsByEmployeeCodeIgnoreCase(String employeeCode);

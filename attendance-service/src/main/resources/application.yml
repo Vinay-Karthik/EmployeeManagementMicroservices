@@ -4,6 +4,12 @@ server:
 spring:
   application:
     name: attendance-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/employee-management}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/employee-management/protocol/openid-connect/certs}
   datasource:
     url: ${ATTENDANCE_DB_URL:jdbc:mysql://localhost:3306/attendance_service_db?createDatabaseIfNotExist=true}
     username: ${ATTENDANCE_DB_USERNAME:root}
@@ -37,11 +43,6 @@ eureka:
   instance:
     prefer-ip-address: true
 
-security:
-  jwt:
-    secret: ${JWT_SECRET:ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
-    issuer: ${JWT_ISSUER:employee-management}
-
 attendance:
   late-threshold: ${ATTENDANCE_LATE_THRESHOLD:09:00:00}
   standard-work-minutes: ${ATTENDANCE_STANDARD_WORK_MINUTES:480}
@@ -51,11 +52,8 @@ attendance:
     enabled: ${ATTENDANCE_SCHEDULER_ENABLED:true}
 
 clients:
-  employee-service:
-    base-url: ${EMPLOYEE_SERVICE_URL:http://employee-service}
   leave-service:
     enabled: ${LEAVE_CLIENT_ENABLED:true}
-    base-url: ${LEAVE_SERVICE_URL:http://leave-service}
 
 topics:
   leave-decision: ${TOPIC_LEAVE_DECISION:leave.decision}
@@ -65,3 +63,19 @@ management:
     web:
       exposure:
         include: health,info
+
+logging:
+  file:
+    name: ${LOG_FILE:logs/${spring.application.name}.log}
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 7
+
+keycloak:
+  server-url: ${KEYCLOAK_SERVER_URL:http://localhost:8180}
+  realm: ${KEYCLOAK_REALM:employee-management}
+  internal-auth:
+    enabled: ${INTERNAL_AUTH_ENABLED:true}
+    client-id: ${INTERNAL_AUTH_CLIENT_ID:ems-internal-service}
+    client-secret: ${INTERNAL_AUTH_CLIENT_SECRET:ems-internal-service-secret}

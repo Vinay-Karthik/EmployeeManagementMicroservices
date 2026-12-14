@@ -34,6 +34,22 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0.7
+    container_name: ems-keycloak
+    command: ["start-dev", "--import-realm"]
+    ports:
+      - "8180:8080"
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./docker/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+
   discovery-server:
     build: ./discovery-server
     container_name: ems-discovery-server
@@ -55,6 +71,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_started
+      keycloak:
+        condition: service_started
       discovery-server:
         condition: service_healthy
     ports:
@@ -65,7 +83,13 @@ services:
       AUTH_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_URI: http://discovery-server:8761/eureka/
-      JWT_SECRET: ${JWT_SECRET:-ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
+      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
+      KEYCLOAK_SERVER_URL: ${KEYCLOAK_SERVER_URL:-http://keycloak:8080}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-employee-management}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-ems-api}
+      KEYCLOAK_ADMIN_CLIENT_ID: ${KEYCLOAK_ADMIN_CLIENT_ID:-ems-admin-sync}
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-ems-admin-sync-secret}
 
   employee-service:
     build: ./employee-service
@@ -87,14 +111,13 @@ services:
       EMPLOYEE_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_URI: http://discovery-server:8761/eureka/
-      AUTH_SERVICE_URL: http://auth-service
-      ATTENDANCE_CLIENT_ENABLED: "true"
-      ATTENDANCE_SERVICE_URL: http://attendance-service
-      LEAVE_CLIENT_ENABLED: "true"
-      LEAVE_SERVICE_URL: http://leave-service
-      PAYROLL_CLIENT_ENABLED: "true"
-      PAYROLL_SERVICE_URL: http://payroll-service
-      JWT_SECRET: ${JWT_SECRET:-ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
+      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
+      KEYCLOAK_SERVER_URL: ${KEYCLOAK_SERVER_URL:-http://keycloak:8080}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-employee-management}
+      INTERNAL_AUTH_ENABLED: ${INTERNAL_AUTH_ENABLED:-true}
+      INTERNAL_AUTH_CLIENT_ID: ${INTERNAL_AUTH_CLIENT_ID:-ems-internal-service}
+      INTERNAL_AUTH_CLIENT_SECRET: ${INTERNAL_AUTH_CLIENT_SECRET:-ems-internal-service-secret}
 
   attendance-service:
     build: ./attendance-service
@@ -116,9 +139,13 @@ services:
       ATTENDANCE_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_URI: http://discovery-server:8761/eureka/
-      EMPLOYEE_SERVICE_URL: http://employee-service
-      LEAVE_SERVICE_URL: http://leave-service
-      JWT_SECRET: ${JWT_SECRET:-ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
+      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
+      KEYCLOAK_SERVER_URL: ${KEYCLOAK_SERVER_URL:-http://keycloak:8080}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-employee-management}
+      INTERNAL_AUTH_ENABLED: ${INTERNAL_AUTH_ENABLED:-true}
+      INTERNAL_AUTH_CLIENT_ID: ${INTERNAL_AUTH_CLIENT_ID:-ems-internal-service}
+      INTERNAL_AUTH_CLIENT_SECRET: ${INTERNAL_AUTH_CLIENT_SECRET:-ems-internal-service-secret}
 
   leave-service:
     build: ./leave-service
@@ -144,10 +171,13 @@ services:
       LEAVE_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_URI: http://discovery-server:8761/eureka/
-      AUTH_SERVICE_URL: http://auth-service
-      EMPLOYEE_SERVICE_URL: http://employee-service
-      ATTENDANCE_SERVICE_URL: http://attendance-service
-      JWT_SECRET: ${JWT_SECRET:-ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
+      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
+      KEYCLOAK_SERVER_URL: ${KEYCLOAK_SERVER_URL:-http://keycloak:8080}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-employee-management}
+      INTERNAL_AUTH_ENABLED: ${INTERNAL_AUTH_ENABLED:-true}
+      INTERNAL_AUTH_CLIENT_ID: ${INTERNAL_AUTH_CLIENT_ID:-ems-internal-service}
+      INTERNAL_AUTH_CLIENT_SECRET: ${INTERNAL_AUTH_CLIENT_SECRET:-ems-internal-service-secret}
 
   payroll-service:
     build: ./payroll-service
@@ -173,10 +203,13 @@ services:
       PAYROLL_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       EUREKA_URI: http://discovery-server:8761/eureka/
-      EMPLOYEE_SERVICE_URL: http://employee-service
-      ATTENDANCE_SERVICE_URL: http://attendance-service
-      LEAVE_SERVICE_URL: http://leave-service
-      JWT_SECRET: ${JWT_SECRET:-ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
+      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
+      KEYCLOAK_SERVER_URL: ${KEYCLOAK_SERVER_URL:-http://keycloak:8080}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-employee-management}
+      INTERNAL_AUTH_ENABLED: ${INTERNAL_AUTH_ENABLED:-true}
+      INTERNAL_AUTH_CLIENT_ID: ${INTERNAL_AUTH_CLIENT_ID:-ems-internal-service}
+      INTERNAL_AUTH_CLIENT_SECRET: ${INTERNAL_AUTH_CLIENT_SECRET:-ems-internal-service-secret}
 
   notification-service:
     build: ./notification-service
@@ -212,7 +245,8 @@ services:
       - "8080:8080"
     environment:
       EUREKA_URI: http://discovery-server:8761/eureka/
-      JWT_SECRET: ${JWT_SECRET:-ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
+      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
 
 volumes:
   mysql_data:

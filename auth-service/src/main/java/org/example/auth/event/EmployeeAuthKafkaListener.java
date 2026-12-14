@@ -22,8 +22,7 @@ public class EmployeeAuthKafkaListener {
             return;
         }
         credentialSyncService.upsertFromEvent(event);
-        log.info("Processed EmployeeCredentialSyncEvent for subjectId {} (tokenVersion={})",
-                event.getSubjectId(), event.getTokenVersion());
+        log.info("Processed EmployeeCredentialSyncEvent for subjectId {}", event.getSubjectId());
     }
 
     @KafkaListener(

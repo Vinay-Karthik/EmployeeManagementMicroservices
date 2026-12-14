@@ -24,7 +24,8 @@ public class DepartmentController {
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<DepartmentDto> create(@Valid @RequestBody DepartmentDto dto) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(departmentService.create(dto));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(departmentService.create(dto));
     }
 
     @GetMapping

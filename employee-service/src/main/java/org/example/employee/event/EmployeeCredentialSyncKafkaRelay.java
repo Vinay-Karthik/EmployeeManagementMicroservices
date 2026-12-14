@@ -41,8 +41,8 @@ public class EmployeeCredentialSyncKafkaRelay {
                         log.error("Failed to publish EmployeeCredentialSyncEvent for subjectId {}: {}",
                                 event.getSubjectId(), ex.getMessage());
                     } else {
-                        log.info("Published EmployeeCredentialSyncEvent for subjectId {} (tokenVersion={}) to topic {}",
-                                event.getSubjectId(), event.getTokenVersion(), credentialSyncTopic);
+                        log.info("Published EmployeeCredentialSyncEvent for subjectId {} to topic {}",
+                                event.getSubjectId(), credentialSyncTopic);
                     }
                 });
     }

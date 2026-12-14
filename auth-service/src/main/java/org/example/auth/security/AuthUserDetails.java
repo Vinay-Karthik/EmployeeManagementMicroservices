@@ -19,10 +19,8 @@ public class AuthUserDetails implements UserDetails {
     private final String username;
     private final String name;
     private final String email;
-    private final String password;
     private final Role role;
     private final boolean enabled;
-    private final int tokenVersion;
 
     public AuthUserDetails(Admin admin) {
         Objects.requireNonNull(admin, "Admin must not be null");
@@ -30,10 +28,8 @@ public class AuthUserDetails implements UserDetails {
         this.username = admin.getUsername();
         this.name = admin.getName();
         this.email = admin.getEmail();
-        this.password = admin.getPassword();
         this.role = admin.getRole();
         this.enabled = admin.isEnabled();
-        this.tokenVersion = admin.getTokenVersion();
     }
 
     public AuthUserDetails(UserCredential credential) {
@@ -42,10 +38,13 @@ public class AuthUserDetails implements UserDetails {
         this.username = credential.getUsername();
         this.name = credential.getUsername();
         this.email = credential.getEmail();
-        this.password = credential.getPassword();
         this.role = credential.getRole();
         this.enabled = credential.isEnabled();
-        this.tokenVersion = credential.getTokenVersion();
+    }
+
+    @Override
+    public String getPassword() {
+        return null;
     }
 
     public boolean isAdmin() {

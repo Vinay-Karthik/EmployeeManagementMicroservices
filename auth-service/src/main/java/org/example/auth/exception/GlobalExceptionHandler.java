@@ -1,6 +1,8 @@
 package org.example.auth.exception;
 
+import feign.FeignException;
 import org.example.auth.dto.ErrorResponse;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -36,6 +38,26 @@ public class GlobalExceptionHandler {
                         .status(HttpStatus.CONFLICT.value())
                         .error("Conflict")
                         .message(ex.getMessage())
+                        .build());
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponse.builder()
+                        .status(HttpStatus.CONFLICT.value())
+                        .error("Conflict")
+                        .message("Credential already exists")
+                        .build());
+    }
+
+    @ExceptionHandler(FeignException.class)
+    public ResponseEntity<ErrorResponse> handleFeignException(FeignException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(ErrorResponse.builder()
+                        .status(HttpStatus.BAD_GATEWAY.value())
+                        .error("Bad Gateway")
+                        .message("Identity provider communication failed: " + ex.getMessage())
                         .build());
     }
 
@@ -130,26 +152,6 @@ public class GlobalExceptionHandler {
                         .status(HttpStatus.UNAUTHORIZED.value())
                         .error("Unauthorized")
                         .message(message)
-                        .build());
-    }
-
-    @ExceptionHandler(ExpiredJwtTimeException.class)
-    public ResponseEntity<ErrorResponse> handleExpiredJwt(ExpiredJwtTimeException ex) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(ErrorResponse.builder()
-                        .status(HttpStatus.UNAUTHORIZED.value())
-                        .error("Unauthorized")
-                        .message(ex.getMessage())
-                        .build());
-    }
-
-    @ExceptionHandler(InvalidJwtException.class)
-    public ResponseEntity<ErrorResponse> handleInvalidJwt(InvalidJwtException ex) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(ErrorResponse.builder()
-                        .status(HttpStatus.UNAUTHORIZED.value())
-                        .error("Unauthorized")
-                        .message(ex.getMessage())
                         .build());
     }
 }

@@ -13,7 +13,7 @@ import java.time.LocalDate;
 @AllArgsConstructor
 @NoArgsConstructor
 @SuperBuilder
-@ToString(exclude = {"password", "department"})
+@ToString(exclude = {"department"})
 public class Employee extends AuditableEntity {
 
     @Id
@@ -38,8 +38,8 @@ public class Employee extends AuditableEntity {
     @Column(name = "job_title", length = 100)
     private String jobTitle;
 
-    @Column(name = "password_hash", nullable = false, length = 100)
-    private String password;
+    @Column(name = "keycloak_id", unique = true, length = 36)
+    private String keycloakId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false, length = 20)
@@ -59,10 +59,6 @@ public class Employee extends AuditableEntity {
     @Column(name = "enabled", nullable = false)
     @Builder.Default
     private boolean enabled = true;
-
-    @Column(name = "token_version", nullable = false)
-    @Builder.Default
-    private int tokenVersion = 0;
 
     @Column(name = "hire_date", nullable = false)
     private LocalDate hireDate;

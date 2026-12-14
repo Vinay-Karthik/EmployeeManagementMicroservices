@@ -2,6 +2,8 @@ package org.example.auth.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.example.auth.dto.ChangePasswordRequest;
+import org.example.auth.dto.CredentialSyncResponse;
 import org.example.auth.dto.SyncCredentialRequest;
 import org.example.auth.entity.Role;
 import org.example.auth.entity.UserCredential;
@@ -23,12 +25,14 @@ public class CredentialSyncService {
 
     private final AdminRepository adminRepository;
     private final UserCredentialRepository userCredentialRepository;
+    private final KeycloakClientService keycloakClientService;
 
-    public void upsert(SyncCredentialRequest request) {
+    public CredentialSyncResponse upsert(SyncCredentialRequest request) {
         String username = request.getUsername().trim();
         String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
 
-        if (adminRepository.existsByUsername(username)) {
+        if (adminRepository.existsByUsername(username)
+                || userCredentialRepository.existsByUsernameIgnoreCaseAndSubjectIdNot(username, request.getSubjectId())) {
             throw new DuplicateResourceException("Username is already taken: " + username);
         }
         if (adminRepository.existsByEmailIgnoreCase(email)
@@ -44,30 +48,30 @@ public class CredentialSyncService {
 
         credential.setUsername(username);
         credential.setEmail(email);
-        if (request.getPasswordHash() != null && !request.getPasswordHash().isBlank()) {
-            credential.setPassword(request.getPasswordHash());
-        }
         if (request.getEnabled() != null) {
             credential.setEnabled(request.getEnabled());
         }
-        if (request.getTokenVersion() != null) {
-            credential.setTokenVersion(request.getTokenVersion());
+
+        if (keycloakClientService.isEnabled()) {
+            String keycloakId = keycloakClientService.ensureUser(
+                    credential.getSubjectId(),
+                    credential.getUsername(),
+                    credential.getEmail(),
+                    request.getRawPassword(),
+                    credential.isEnabled(),
+                    credential.getRole());
+            credential.setKeycloakId(keycloakId);
         }
 
-        userCredentialRepository.save(credential);
+        UserCredential saved = userCredentialRepository.save(credential);
+        return new CredentialSyncResponse(saved.getSubjectId(), saved.getKeycloakId());
     }
 
     public void upsertFromEvent(EmployeeCredentialSyncEvent event) {
         Optional<UserCredential> existingOpt = userCredentialRepository.findBySubjectId(event.getSubjectId());
-        if (existingOpt.isPresent()
-                && event.getTokenVersion() != null
-                && event.getTokenVersion() < existingOpt.get().getTokenVersion()) {
-            log.info("Ignoring stale credential sync event for subjectId {} (event tokenVersion={}, current={})",
-                    event.getSubjectId(), event.getTokenVersion(), existingOpt.get().getTokenVersion());
-            return;
-        }
-        if (existingOpt.isEmpty() && (event.getPasswordHash() == null || event.getPasswordHash().isBlank())) {
-            log.warn("Ignoring credential sync event for unknown/deleted subjectId {} without passwordHash",
+        if (existingOpt.isEmpty()
+                && (event.getRawPassword() == null || event.getRawPassword().isBlank())) {
+            log.warn("Ignoring credential sync event for unknown/deleted subjectId {} without password",
                     event.getSubjectId());
             return;
         }
@@ -75,15 +79,33 @@ public class CredentialSyncService {
                 .subjectId(event.getSubjectId())
                 .username(event.getUsername())
                 .email(event.getEmail())
-                .passwordHash(event.getPasswordHash())
+                .rawPassword(event.getRawPassword())
                 .enabled(event.getEnabled())
-                .tokenVersion(event.getTokenVersion())
                 .build());
     }
 
     public void deleteBySubjectId(Long subjectId) {
         userCredentialRepository.findBySubjectId(subjectId)
-                .ifPresent(cred -> userCredentialRepository.deleteBySubjectId(subjectId));
+                .ifPresent(cred -> {
+                    if (keycloakClientService.isEnabled()) {
+                        keycloakClientService.deleteUser(cred.getKeycloakId(), cred.getUsername());
+                    }
+                    userCredentialRepository.deleteBySubjectId(subjectId);
+                });
+    }
+
+    public void changePassword(Long subjectId, ChangePasswordRequest request) {
+        UserCredential credential = userCredentialRepository.findBySubjectId(subjectId)
+                .orElseThrow(() -> new org.example.auth.exception.ResourceNotFoundException(
+                        "UserCredential", "subjectId", subjectId));
+
+        if (keycloakClientService.isEnabled()) {
+            keycloakClientService.changePassword(
+                    credential.getKeycloakId(),
+                    credential.getUsername(),
+                    request.getCurrentPassword(),
+                    request.getNewPassword());
+        }
     }
 
     @Transactional(readOnly = true)

@@ -23,6 +23,8 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -79,6 +81,9 @@ class LeaveServiceIntegrationTest {
     @MockitoBean
     private KafkaTemplate<String, Object> kafkaTemplate;
 
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
     private EmployeeSummary aliceSummary;
     private AdminSummary adminSummary;
 
@@ -105,11 +110,19 @@ class LeaveServiceIntegrationTest {
 
     @Test
     void applyApproveCancelAndInternalEndpointsWork() throws Exception {
-        // Seeded policies exist from Flyway V1
+        String aliceToken = registerToken("alice-token", 10L, "alice", "ROLE_EMPLOYEE");
+        String adminToken = registerToken("admin-token", 1L, "admin", "ROLE_ADMIN");
+
+        // Spoofed legacy gateway headers without Bearer token are rejected
         mockMvc.perform(get("/leaves/policies")
                         .header("X-User-Id", "10")
                         .header("X-Username", "alice")
                         .header("X-User-Role", "ROLE_EMPLOYEE"))
+                .andExpect(status().isUnauthorized());
+
+        // Seeded policies exist from Flyway V1
+        mockMvc.perform(get("/leaves/policies")
+                        .header("Authorization", "Bearer " + aliceToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(5));
 
@@ -124,9 +137,7 @@ class LeaveServiceIntegrationTest {
 
         // Employee applies for 2 future working days
         MvcResult applyRes = mockMvc.perform(post("/leaves")
-                        .header("X-User-Id", "10")
-                        .header("X-Username", "alice")
-                        .header("X-User-Role", "ROLE_EMPLOYEE")
+                        .header("Authorization", "Bearer " + aliceToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "leaveType", "ANNUAL",
@@ -143,17 +154,13 @@ class LeaveServiceIntegrationTest {
 
         // Employee blocked from approving own leave
         mockMvc.perform(patch("/leaves/" + requestId + "/approve")
-                        .header("X-User-Id", "10")
-                        .header("X-Username", "alice")
-                        .header("X-User-Role", "ROLE_EMPLOYEE"))
+                        .header("Authorization", "Bearer " + aliceToken))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value("Only admins are allowed to perform this action"));
 
-        // Admin approves leave -> publishes enriched Kafka leave.decision event (no sync attendance HTTP call)
+        // Admin approves leave -> publishes enriched Kafka leave.decision event
         mockMvc.perform(patch("/leaves/" + requestId + "/approve")
-                        .header("X-User-Id", "1")
-                        .header("X-Username", "admin")
-                        .header("X-User-Role", "ROLE_ADMIN")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("decisionNotes", "Approved"))))
                 .andExpect(status().isOk())
@@ -169,15 +176,28 @@ class LeaveServiceIntegrationTest {
                         && "alice@example.com".equals(event.getEmployeeEmail())));
 
         // Internal endpoints for attendance-service and payroll-service
-        mockMvc.perform(get("/internal/leaves/approved-employee-ids").param("date", finalStart.toString()))
+        String internalToken = registerToken("internal-token", null, "service-account-ems-internal-service", "ROLE_INTERNAL_SERVICE");
+
+        mockMvc.perform(get("/internal/leaves/unpaid-types"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/internal/leaves/unpaid-types")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/internal/leaves/approved-employee-ids")
+                        .header("Authorization", "Bearer " + internalToken)
+                        .param("date", finalStart.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0]").value(10));
 
-        mockMvc.perform(get("/internal/leaves/unpaid-types"))
+        mockMvc.perform(get("/internal/leaves/unpaid-types")
+                        .header("Authorization", "Bearer " + internalToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0]").value("UNPAID"));
 
         mockMvc.perform(get("/internal/leaves/approved-overlapping")
+                        .header("Authorization", "Bearer " + internalToken)
                         .param("startDate", finalStart.minusDays(1).toString())
                         .param("endDate", finalEnd.plusDays(1).toString()))
                 .andExpect(status().isOk())
@@ -185,9 +205,7 @@ class LeaveServiceIntegrationTest {
 
         // Employee cancels approved future leave -> publishes CANCELLED event
         mockMvc.perform(patch("/leaves/" + requestId + "/cancel")
-                        .header("X-User-Id", "10")
-                        .header("X-Username", "alice")
-                        .header("X-User-Role", "ROLE_EMPLOYEE"))
+                        .header("Authorization", "Bearer " + aliceToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
@@ -211,8 +229,22 @@ class LeaveServiceIntegrationTest {
         employeeDeletedKafkaListener.handleEmployeeDeleted(new EmployeeDeletedEvent(10L, Instant.now()));
         assertThat(leaveBalanceRepository.findByEmployeeIdAndLeaveYearOrderByLeaveTypeAsc(10L, 2025)).isEmpty();
 
-        // Idempotent replay
         employeeDeletedKafkaListener.handleEmployeeDeleted(new EmployeeDeletedEvent(10L, Instant.now()));
         assertThat(leaveBalanceRepository.findByEmployeeIdAndLeaveYearOrderByLeaveTypeAsc(10L, 2025)).isEmpty();
+    }
+
+    private String registerToken(String token, Long uid, String username, String role) {
+        var builder = Jwt.withTokenValue(token)
+                .header("alg", "RS256")
+                .subject("kc-" + username)
+                .claim("preferred_username", username)
+                .claim("realm_access", Map.of("roles", List.of(role)))
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(300));
+        if (uid != null) {
+            builder.claim("uid", uid);
+        }
+        when(jwtDecoder.decode(token)).thenReturn(builder.build());
+        return token;
     }
 }

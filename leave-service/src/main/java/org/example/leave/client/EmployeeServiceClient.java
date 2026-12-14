@@ -1,12 +1,9 @@
 package org.example.leave.client;
 
+import feign.FeignException;
 import org.example.leave.dto.EmployeeSummary;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.ParameterizedTypeReference;
-import org.springframework.http.MediaType;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestClient;
 
 import java.util.*;
 import java.util.function.Function;
@@ -15,22 +12,16 @@ import java.util.stream.Collectors;
 @Component
 public class EmployeeServiceClient {
 
-    private final RestClient restClient;
+    private final ObjectProvider<EmployeeServiceFeignClient> feignClientProvider;
 
-    public EmployeeServiceClient(
-            RestClient.Builder restClientBuilder,
-            @Value("${clients.employee-service.base-url:http://employee-service}") String baseUrl) {
-        this.restClient = restClientBuilder.baseUrl(baseUrl).build();
+    public EmployeeServiceClient(ObjectProvider<EmployeeServiceFeignClient> feignClientProvider) {
+        this.feignClientProvider = feignClientProvider;
     }
 
     public Optional<EmployeeSummary> findById(Long id) {
         try {
-            EmployeeSummary summary = restClient.get()
-                    .uri("/internal/employees/{id}", id)
-                    .retrieve()
-                    .body(EmployeeSummary.class);
-            return Optional.ofNullable(summary);
-        } catch (HttpClientErrorException.NotFound ex) {
+            return Optional.ofNullable(feignClientProvider.getObject().findById(id));
+        } catch (FeignException.NotFound ex) {
             return Optional.empty();
         }
     }
@@ -39,12 +30,7 @@ public class EmployeeServiceClient {
         if (ids == null || ids.isEmpty()) {
             return Map.of();
         }
-        List<EmployeeSummary> list = restClient.post()
-                .uri("/internal/employees/batch")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(List.copyOf(ids))
-                .retrieve()
-                .body(new ParameterizedTypeReference<>() {});
+        List<EmployeeSummary> list = feignClientProvider.getObject().findByIds(List.copyOf(ids));
         if (list == null) {
             return Map.of();
         }
@@ -52,10 +38,7 @@ public class EmployeeServiceClient {
     }
 
     public List<EmployeeSummary> findAllEmployees() {
-        List<EmployeeSummary> list = restClient.get()
-                .uri("/internal/employees/all-summaries")
-                .retrieve()
-                .body(new ParameterizedTypeReference<>() {});
+        List<EmployeeSummary> list = feignClientProvider.getObject().findAllEmployees();
         return list != null ? list : List.of();
     }
 }

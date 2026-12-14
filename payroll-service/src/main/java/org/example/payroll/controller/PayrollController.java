@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.example.payroll.dto.GenerateEmployeePayrollRequest;
+import org.example.payroll.dto.MonthlyPayrollResponse;
 import org.example.payroll.dto.PayslipDto;
 import org.example.payroll.security.UserPrincipal;
 import org.example.payroll.service.PayrollService;
@@ -35,6 +36,15 @@ public class PayrollController {
             @AuthenticationPrincipal UserPrincipal currentUser) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(payrollService.generateEmployeePayroll(employeeId, request, currentUser));
+    }
+
+    @PostMapping("/generate")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<MonthlyPayrollResponse> generateMonthlyPayroll(
+            @Valid @RequestBody GenerateEmployeePayrollRequest request,
+            @AuthenticationPrincipal UserPrincipal currentUser) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(payrollService.generateMonthlyPayroll(request, currentUser));
     }
 
     @GetMapping("/employees/{employeeId}")

@@ -11,6 +11,8 @@ public interface AdminRepository extends JpaRepository<Admin, Long> {
 
     Optional<Admin> findByUsername(String username);
 
+    Optional<Admin> findByKeycloakId(String keycloakId);
+
     boolean existsByUsername(String username);
 
     boolean existsByEmailIgnoreCase(String email);

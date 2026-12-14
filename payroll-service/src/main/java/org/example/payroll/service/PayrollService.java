@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -147,6 +149,138 @@ public class PayrollService {
         }
 
         List<AttendanceRecordSummary> empAttendances = joinFuture(attendanceFuture);
+        Set<LeaveType> unpaidLeaveTypes = joinFuture(unpaidTypesFuture);
+        List<LeaveRequestSummary> approvedLeaves = joinFuture(approvedLeavesFuture);
+
+        return buildAndSavePayslip(
+                emp,
+                salary,
+                year,
+                month,
+                activeStart,
+                activeEnd,
+                workingDatesInMonth.size(),
+                activeWorkingDates,
+                empAttendances,
+                unpaidLeaveTypes,
+                approvedLeaves,
+                currentUser.getUsername());
+    }
+
+    public MonthlyPayrollResponse generateMonthlyPayroll(
+            GenerateEmployeePayrollRequest request,
+            UserPrincipal currentUser) {
+        int year = request.getYear();
+        int month = request.getMonth();
+        YearMonth ym = YearMonth.of(year, month);
+        LocalDate monthStart = ym.atDay(1);
+        LocalDate monthEnd = ym.atEndOfMonth();
+
+        CompletableFuture<List<EmployeeSummary>> employeesFuture = CompletableFuture.supplyAsync(
+                employeeServiceClient::findAllEmployees, asyncClientExecutor);
+        CompletableFuture<Set<LocalDate>> holidaysFuture = CompletableFuture.supplyAsync(
+                () -> attendanceServiceClient.findHolidayDatesBetween(monthStart, monthEnd), asyncClientExecutor);
+        CompletableFuture<Set<LeaveType>> unpaidTypesFuture = CompletableFuture.supplyAsync(
+                leaveServiceClient::findUnpaidLeaveTypes, asyncClientExecutor);
+        CompletableFuture<List<LeaveRequestSummary>> approvedLeavesFuture = CompletableFuture.supplyAsync(
+                () -> leaveServiceClient.findApprovedLeavesOverlapping(monthStart, monthEnd), asyncClientExecutor);
+
+        Set<LocalDate> holidays = joinFuture(holidaysFuture);
+        List<LocalDate> workingDatesInMonth = payrollCalculator.getWorkingDates(monthStart, monthEnd, holidays);
+        if (workingDatesInMonth.isEmpty()) {
+            throw new IllegalStateException("No working days found for " + year + "-" + month);
+        }
+
+        List<EmployeeSummary> employees = joinFuture(employeesFuture);
+        Set<LeaveType> unpaidLeaveTypes = joinFuture(unpaidTypesFuture);
+        List<LeaveRequestSummary> approvedLeaves = joinFuture(approvedLeavesFuture);
+        Map<Long, SalaryStructure> salaryByEmployeeId = salaryStructureRepository.findAll().stream()
+                .collect(Collectors.toMap(SalaryStructure::getEmployeeId, Function.identity(), (a, b) -> a));
+
+        record EligiblePayrollInput(
+                EmployeeSummary employee,
+                SalaryStructure salary,
+                LocalDate activeStart,
+                LocalDate activeEnd,
+                List<LocalDate> activeWorkingDates,
+                CompletableFuture<List<AttendanceRecordSummary>> attendanceFuture) {
+        }
+
+        List<EligiblePayrollInput> eligibleInputs = new ArrayList<>();
+        List<MonthlyPayrollResponse.SkippedEmployeePayroll> skipped = new ArrayList<>();
+
+        for (EmployeeSummary emp : employees) {
+            SalaryStructure salary = salaryByEmployeeId.get(emp.id());
+            if (salary == null) {
+                skipped.add(new MonthlyPayrollResponse.SkippedEmployeePayroll(
+                        emp.id(), emp.name(), "Salary structure not configured"));
+                continue;
+            }
+            LocalDate activeStart = emp.hireDate().isAfter(monthStart) ? emp.hireDate() : monthStart;
+            LocalDate activeEnd = (emp.terminationDate() != null && emp.terminationDate().isBefore(monthEnd))
+                    ? emp.terminationDate() : monthEnd;
+            if (activeEnd.isBefore(activeStart)) {
+                skipped.add(new MonthlyPayrollResponse.SkippedEmployeePayroll(
+                        emp.id(), emp.name(), "Employee has no active days in " + year + "-" + month));
+                continue;
+            }
+            List<LocalDate> activeWorkingDates = workingDatesInMonth.stream()
+                    .filter(d -> !d.isBefore(activeStart) && !d.isAfter(activeEnd))
+                    .toList();
+            if (activeWorkingDates.isEmpty()) {
+                skipped.add(new MonthlyPayrollResponse.SkippedEmployeePayroll(
+                        emp.id(), emp.name(), "Employee has no active working days in " + year + "-" + month));
+                continue;
+            }
+
+            CompletableFuture<List<AttendanceRecordSummary>> attendanceFuture = CompletableFuture.supplyAsync(
+                    () -> attendanceServiceClient.findByEmployeeIdAndDateBetween(emp.id(), activeStart, activeEnd),
+                    asyncClientExecutor);
+            eligibleInputs.add(new EligiblePayrollInput(
+                    emp, salary, activeStart, activeEnd, activeWorkingDates, attendanceFuture));
+        }
+
+        List<PayslipDto> payslips = new ArrayList<>(eligibleInputs.size());
+        for (EligiblePayrollInput input : eligibleInputs) {
+            List<AttendanceRecordSummary> empAttendances = joinFuture(input.attendanceFuture());
+            payslips.add(buildAndSavePayslip(
+                    input.employee(),
+                    input.salary(),
+                    year,
+                    month,
+                    input.activeStart(),
+                    input.activeEnd(),
+                    workingDatesInMonth.size(),
+                    input.activeWorkingDates(),
+                    empAttendances,
+                    unpaidLeaveTypes,
+                    approvedLeaves,
+                    currentUser.getUsername()));
+        }
+
+        return MonthlyPayrollResponse.builder()
+                .year(year)
+                .month(month)
+                .generatedCount(payslips.size())
+                .skippedCount(skipped.size())
+                .payslips(payslips)
+                .skipped(skipped)
+                .build();
+    }
+
+    private PayslipDto buildAndSavePayslip(
+            EmployeeSummary emp,
+            SalaryStructure salary,
+            int year,
+            int month,
+            LocalDate activeStart,
+            LocalDate activeEnd,
+            int workingDaysInMonth,
+            List<LocalDate> activeWorkingDates,
+            List<AttendanceRecordSummary> empAttendances,
+            Set<LeaveType> unpaidLeaveTypes,
+            List<LeaveRequestSummary> approvedLeaves,
+            String generatedBy) {
 
         BigDecimal presentDays = BigDecimal.ZERO;
         BigDecimal absentDays = BigDecimal.ZERO;
@@ -165,10 +299,7 @@ public class PayrollService {
             }
         }
 
-        Set<LeaveType> unpaidLeaveTypes = joinFuture(unpaidTypesFuture);
-
-        List<LeaveRequestSummary> unpaidLeaves = joinFuture(approvedLeavesFuture)
-                .stream()
+        List<LeaveRequestSummary> unpaidLeaves = approvedLeaves.stream()
                 .filter(lr -> lr.employeeId().equals(emp.id()))
                 .filter(lr -> unpaidLeaveTypes.contains(lr.leaveType()))
                 .toList();
@@ -189,13 +320,13 @@ public class PayrollService {
         payrollCalculator.populatePayslip(
                 payslip,
                 salary,
-                workingDatesInMonth.size(),
+                workingDaysInMonth,
                 activeWorkingDates.size(),
                 presentDays,
                 absentDays,
                 unpaidLeaveDays,
                 overtimeMinutes,
-                currentUser.getUsername());
+                generatedBy);
 
         Payslip saved = payslipRepository.save(payslip);
 

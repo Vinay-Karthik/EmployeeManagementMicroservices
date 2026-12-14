@@ -22,9 +22,7 @@ public class SyncCredentialRequest {
     @Email(message = "email must be valid")
     private String email;
 
-    private String passwordHash;
+    private String rawPassword;
 
     private Boolean enabled;
-
-    private Integer tokenVersion;
 }

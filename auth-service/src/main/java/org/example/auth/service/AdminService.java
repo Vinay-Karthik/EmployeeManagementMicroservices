@@ -25,6 +25,7 @@ public class AdminService {
     private final AdminRepository adminRepository;
     private final UserCredentialRepository userCredentialRepository;
     private final AdminMapper adminMapper;
+    private final KeycloakClientService keycloakClientService;
 
     @Transactional(readOnly = true)
     public Page<AdminDto> getAll(Pageable pageable) {
@@ -49,6 +50,16 @@ public class AdminService {
         }
         admin.setName(request.getName().trim());
         admin.setEmail(email);
+        if (keycloakClientService.isEnabled()) {
+            String keycloakId = keycloakClientService.ensureUser(
+                    admin.getId(),
+                    admin.getUsername(),
+                    admin.getEmail(),
+                    null,
+                    admin.isEnabled(),
+                    admin.getRole());
+            admin.setKeycloakId(keycloakId);
+        }
         return adminMapper.toDto(adminRepository.save(admin));
     }
 }

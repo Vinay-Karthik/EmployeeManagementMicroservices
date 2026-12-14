@@ -1,25 +1,27 @@
 package org.example.employee.client;
 
+import feign.FeignException;
+import org.example.employee.dto.ChangePasswordRequest;
 import org.example.employee.dto.CredentialExistsResponse;
+import org.example.employee.dto.CredentialSyncResponse;
 import org.example.employee.dto.SyncCredentialRequest;
 import org.example.employee.exception.DuplicateResourceException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestClient;
+
+import java.util.Optional;
 
 @Component
 public class AuthServiceClient {
 
-    private final RestClient restClient;
+    private final ObjectProvider<AuthServiceFeignClient> feignClientProvider;
     private final boolean enabled;
 
     public AuthServiceClient(
-            RestClient.Builder restClientBuilder,
-            @Value("${clients.auth-service.base-url:http://auth-service}") String baseUrl,
+            ObjectProvider<AuthServiceFeignClient> feignClientProvider,
             @Value("${clients.auth-service.enabled:true}") boolean enabled) {
-        this.restClient = restClientBuilder.baseUrl(baseUrl).build();
+        this.feignClientProvider = feignClientProvider;
         this.enabled = enabled;
     }
 
@@ -27,13 +29,7 @@ public class AuthServiceClient {
         if (!enabled) {
             return false;
         }
-        CredentialExistsResponse response = restClient.get()
-                .uri(uriBuilder -> uriBuilder
-                        .path("/internal/credentials/exists/username")
-                        .queryParam("username", username)
-                        .build())
-                .retrieve()
-                .body(CredentialExistsResponse.class);
+        CredentialExistsResponse response = feignClientProvider.getObject().existsByUsername(username);
         return response != null && response.isExists();
     }
 
@@ -41,43 +37,39 @@ public class AuthServiceClient {
         if (!enabled) {
             return false;
         }
-        CredentialExistsResponse response = restClient.get()
-                .uri(uriBuilder -> uriBuilder
-                        .path("/internal/credentials/exists/email")
-                        .queryParam("email", email)
-                        .build())
-                .retrieve()
-                .body(CredentialExistsResponse.class);
+        CredentialExistsResponse response = feignClientProvider.getObject().existsByEmail(email);
         return response != null && response.isExists();
     }
 
-    public void syncCredential(
-            Long subjectId,
-            String username,
-            String email,
-            String passwordHash,
-            boolean accountEnabled,
-            int tokenVersion) {
+    public Optional<String> syncCredential(Long subjectId, String username, String email, String rawPassword, boolean accountEnabled) {
         if (!enabled) {
-            return;
+            return Optional.empty();
         }
         SyncCredentialRequest payload = SyncCredentialRequest.builder()
                 .subjectId(subjectId)
                 .username(username)
                 .email(email)
-                .passwordHash(passwordHash)
+                .rawPassword(rawPassword)
                 .enabled(accountEnabled)
-                .tokenVersion(tokenVersion)
                 .build();
         try {
-            restClient.put()
-                    .uri("/internal/credentials")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload)
-                    .retrieve()
-                    .toBodilessEntity();
-        } catch (HttpClientErrorException.Conflict ex) {
+            CredentialSyncResponse response = feignClientProvider.getObject().syncCredential(payload);
+            return Optional.ofNullable(response).map(CredentialSyncResponse::keycloakId);
+        } catch (FeignException.Conflict ex) {
             throw new DuplicateResourceException("Username or email is already registered in auth-service");
+        } catch (FeignException.BadRequest ex) {
+            throw new IllegalArgumentException("Invalid username or credential details for Keycloak provisioning");
+        }
+    }
+
+    public void changePassword(Long subjectId, ChangePasswordRequest request) {
+        if (!enabled) {
+            return;
+        }
+        try {
+            feignClientProvider.getObject().changePassword(subjectId, request);
+        } catch (FeignException.BadRequest ex) {
+            throw new IllegalArgumentException("Current password is incorrect");
         }
     }
 }

@@ -4,6 +4,12 @@ server:
 spring:
   application:
     name: employee-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/employee-management}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/employee-management/protocol/openid-connect/certs}
   datasource:
     url: ${EMPLOYEE_DB_URL:jdbc:mysql://localhost:3306/employee_db?createDatabaseIfNotExist=true}
     username: ${EMPLOYEE_DB_USERNAME:root}
@@ -32,24 +38,9 @@ eureka:
   instance:
     prefer-ip-address: true
 
-security:
-  jwt:
-    secret: ${JWT_SECRET:ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
-    issuer: ${JWT_ISSUER:employee-management}
-
 clients:
   auth-service:
     enabled: ${AUTH_CLIENT_ENABLED:true}
-    base-url: ${AUTH_SERVICE_URL:http://auth-service}
-  attendance-service:
-    enabled: ${ATTENDANCE_CLIENT_ENABLED:false}
-    base-url: ${ATTENDANCE_SERVICE_URL:http://attendance-service}
-  leave-service:
-    enabled: ${LEAVE_CLIENT_ENABLED:false}
-    base-url: ${LEAVE_SERVICE_URL:http://leave-service}
-  payroll-service:
-    enabled: ${PAYROLL_CLIENT_ENABLED:false}
-    base-url: ${PAYROLL_SERVICE_URL:http://payroll-service}
 
 employee:
   kafka:
@@ -65,3 +56,19 @@ management:
     web:
       exposure:
         include: health,info
+
+logging:
+  file:
+    name: ${LOG_FILE:logs/${spring.application.name}.log}
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 7
+
+keycloak:
+  server-url: ${KEYCLOAK_SERVER_URL:http://localhost:8180}
+  realm: ${KEYCLOAK_REALM:employee-management}
+  internal-auth:
+    enabled: ${INTERNAL_AUTH_ENABLED:true}
+    client-id: ${INTERNAL_AUTH_CLIENT_ID:ems-internal-service}
+    client-secret: ${INTERNAL_AUTH_CLIENT_SECRET:ems-internal-service-secret}

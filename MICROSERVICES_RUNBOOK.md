@@ -4,11 +4,12 @@
 
 | Service | Folder | Port | Database | Purpose |
 | --- | --- | --- | --- | --- |
+| Keycloak | `docker/keycloak/` | `8180` | — | OAuth2 / OIDC Identity Provider (`employee-management` realm) |
 | Discovery Server | `discovery-server/` | `8761` | — | Netflix Eureka service registry |
-| API Gateway | `api-gateway/` | `8080` | — | JWT verification, routing |
-| Auth Service | `auth-service/` | `8081` | `auth_db` | Login, JWT minting, admin accounts, Kafka consumer (`employee.credential-sync`, `employee.deleted`) |
+| API Gateway | `api-gateway/` | `8080` | — | Keycloak OAuth2 RS256 verification, routing |
+| Auth Service | `auth-service/` | `8081` | `auth_db` | Keycloak login proxy (`POST /auth/login`), Keycloak user sync, admin profiles, internal credentials API, Kafka consumer (`employee.credential-sync`, `employee.deleted`) |
 | Employee Service | `employee-service/` | `8082` | `employee_db` | Employees, departments, Kafka producer (`employee.created`, `employee.credential-sync`, `employee.deleted`) |
-| Attendance Service | `attendance-service/` | `8083` | `attendance_db` | Check-in/out, manual attendance, holidays (Caffeine), absent scheduler, `leave.decision` Kafka consumer |
+| Attendance Service | `attendance-service/` | `8083` | `attendance_service_db` | Check-in/out, manual attendance, holidays (Caffeine), absent scheduler, `leave.decision` Kafka consumer |
 | Leave Service | `leave-service/` | `8084` | `leave_db` | Leave policies (Caffeine), balances, requests, `leave.decision` Kafka producer, `employee.deleted` consumer |
 | Payroll Service | `payroll-service/` | `8085` | `payroll_db` | Salary structures, payroll generation, `payslip.generated` Kafka producer, `employee.deleted` consumer |
 | Notification Service | `notification-service/` | `8086` | — | Kafka consumer for `employee.created`, `leave.decision`, `payslip.generated` |
@@ -42,12 +43,17 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-and-test.ps1 -SkipPacka
 ## Run Full Stack with Docker Compose
 
 1. Build all service JARs first (`.\scripts\build-and-test.ps1`).
-2. Start MySQL, Kafka, Discovery Server, all domain services, Notification Service, and API Gateway:
+2. Start MySQL, Kafka, Keycloak (`8180`, realm `employee-management`), Discovery Server, all domain services, Notification Service, and API Gateway:
 
 ```powershell
 docker compose up --build
 ```
 
-Default seeded admin credentials on a fresh `auth_db`:
+Keycloak authentication endpoints:
+- OIDC Discovery: `http://localhost:8180/realms/employee-management/.well-known/openid-configuration`
+- Direct OIDC Token (`client_id=ems-api`): `http://localhost:8180/realms/employee-management/protocol/openid-connect/token`
+- Gateway login proxy (`POST http://localhost:8080/api/auth/login`): delegates to Keycloak and returns `accessToken`.
+
+Default seeded admin credentials on a fresh `auth_db` / Keycloak realm:
 - `username`: `admin`
 - `password`: `admin12345` (override via `AUTH_DEFAULT_ADMIN_PASSWORD`)

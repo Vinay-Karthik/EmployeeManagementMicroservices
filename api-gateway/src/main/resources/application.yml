@@ -4,6 +4,12 @@ server:
 spring:
   application:
     name: api-gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/employee-management}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/employee-management/protocol/openid-connect/certs}
   cloud:
     gateway:
       routes:
@@ -82,13 +88,16 @@ eureka:
   instance:
     prefer-ip-address: true
 
-security:
-  jwt:
-    secret: ${JWT_SECRET:ZGV2LW9ubHktc2VjcmV0LWNoYW5nZS1tZS1pbi1wcm9kdWN0aW9uLTEyMzQ1Ng==}
-    issuer: ${JWT_ISSUER:employee-management}
-
 management:
   endpoints:
     web:
       exposure:
         include: health,info,gateway
+
+logging:
+  file:
+    name: ${LOG_FILE:logs/${spring.application.name}.log}
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 7

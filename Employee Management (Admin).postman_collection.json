@@ -11,6 +11,63 @@
       "name": "Authentication",
       "item": [
         {
+          "name": "Keycloak Token (Direct OIDC - Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const response = pm.response.json();",
+                  "  pm.collectionVariables.set('accessToken', response.access_token);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "client_id",
+                  "value": "ems-api",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "admin",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "admin12345",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloakTokenUrl}}",
+              "host": [
+                "{{keycloakTokenUrl}}"
+              ]
+            },
+            "description": "Obtains an RS256 access token directly from Keycloak and stores accessToken."
+          },
+          "response": []
+        },
+        {
           "name": "Login (Admin)",
           "event": [
             {
@@ -39,7 +96,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"adminpass123\"\n}",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"admin12345\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1526,6 +1583,39 @@
           "response": []
         },
         {
+          "name": "Generate Monthly Payroll (Bulk - ADMIN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"year\": 2026,\n  \"month\": 11\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/payroll/generate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payroll",
+                "generate"
+              ]
+            },
+            "description": "Generates (or recalculates) monthly payslips for all eligible employees with configured salary structures and active working days in the month (ADMIN only)."
+          },
+          "response": []
+        },
+        {
           "name": "Get Payslips by Employee ID",
           "event": [
             {
@@ -1675,6 +1765,10 @@
     {
       "key": "baseUrl",
       "value": "http://localhost:8080/api"
+    },
+    {
+      "key": "keycloakTokenUrl",
+      "value": "http://localhost:8180/realms/employee-management/protocol/openid-connect/token"
     },
     {
       "key": "accessToken",

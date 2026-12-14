@@ -14,6 +14,12 @@ spring:
   kafka:
     listener:
       auto-startup: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8180/realms/employee-management
+          jwk-set-uri: http://localhost:8180/realms/employee-management/protocol/openid-connect/certs
 
 eureka:
   client:
@@ -21,8 +27,10 @@ eureka:
 
 spring.cloud.discovery.enabled: false
 
-security:
-  jwt:
-    secret: dGVzdC1zZWNyZXQta2V5LWZvci1qdW5pdC10ZXN0cy0xMjM0NTY3OA==
-    access-expiration-ms: 900000
-    issuer: employee-management-test
+keycloak:
+  enabled: false
+  server-url: http://localhost:8180
+  realm: employee-management
+  client-id: ems-api
+  admin-client-id: ems-admin-sync
+  admin-client-secret: ems-admin-sync-secret

@@ -20,6 +20,8 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -73,6 +75,9 @@ class PayrollServiceIntegrationTest {
     @MockitoBean
     private KafkaTemplate<String, Object> kafkaTemplate;
 
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
     private EmployeeSummary alice;
     private EmployeeSummary bob;
 
@@ -120,11 +125,20 @@ class PayrollServiceIntegrationTest {
 
     @Test
     void salaryStructurePayrollGenerationRbacKafkaAndInternalEndpoints() throws Exception {
+        String adminToken = registerToken("admin-token", 1L, "admin", "ROLE_ADMIN");
+        String aliceToken = registerToken("alice-token", 10L, "alice", "ROLE_EMPLOYEE");
+        String bobToken = registerToken("bob-token", 11L, "bob", "ROLE_EMPLOYEE");
+
+        // Spoofed legacy gateway headers without Bearer token are rejected
+        mockMvc.perform(get("/payroll/payslips")
+                        .header("X-User-Id", "1")
+                        .header("X-Username", "admin")
+                        .header("X-User-Role", "ROLE_ADMIN"))
+                .andExpect(status().isUnauthorized());
+
         // Non-admin blocked from setting salary structure
         mockMvc.perform(put("/employees/10/salary-structure")
-                        .header("X-User-Id", "10")
-                        .header("X-Username", "alice")
-                        .header("X-User-Role", "ROLE_EMPLOYEE")
+                        .header("Authorization", "Bearer " + aliceToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "baseSalary", 5000.00,
@@ -133,9 +147,7 @@ class PayrollServiceIntegrationTest {
 
         // Admin configures salary structures
         mockMvc.perform(put("/employees/10/salary-structure")
-                        .header("X-User-Id", "1")
-                        .header("X-Username", "admin")
-                        .header("X-User-Role", "ROLE_ADMIN")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "baseSalary", 5000.00,
@@ -150,9 +162,7 @@ class PayrollServiceIntegrationTest {
                 .andExpect(jsonPath("$.employeeName").value("Alice Full"));
 
         mockMvc.perform(put("/employees/11/salary-structure")
-                        .header("X-User-Id", "1")
-                        .header("X-Username", "admin")
-                        .header("X-User-Role", "ROLE_ADMIN")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "baseSalary", 4000.00,
@@ -166,32 +176,24 @@ class PayrollServiceIntegrationTest {
 
         // Employee can view own salary structure, blocked from another's
         mockMvc.perform(get("/employees/10/salary-structure")
-                        .header("X-User-Id", "10")
-                        .header("X-Username", "alice")
-                        .header("X-User-Role", "ROLE_EMPLOYEE"))
+                        .header("Authorization", "Bearer " + aliceToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.baseSalary").value(5000.0));
 
         mockMvc.perform(get("/employees/11/salary-structure")
-                        .header("X-User-Id", "10")
-                        .header("X-Username", "alice")
-                        .header("X-User-Role", "ROLE_EMPLOYEE"))
+                        .header("Authorization", "Bearer " + aliceToken))
                 .andExpect(status().isForbidden());
 
         // Non-admin blocked from generating payroll
         mockMvc.perform(post("/payroll/employees/10")
-                        .header("X-User-Id", "10")
-                        .header("X-Username", "alice")
-                        .header("X-User-Role", "ROLE_EMPLOYEE")
+                        .header("Authorization", "Bearer " + aliceToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("year", 2026, "month", 11))))
                 .andExpect(status().isForbidden());
 
         // Admin generates payroll for Alice -> publishes Kafka payslip.generated
         MvcResult alicePayslipRes = mockMvc.perform(post("/payroll/employees/10")
-                        .header("X-User-Id", "1")
-                        .header("X-Username", "admin")
-                        .header("X-User-Role", "ROLE_ADMIN")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("year", 2026, "month", 11))))
                 .andExpect(status().isCreated())
@@ -211,9 +213,7 @@ class PayrollServiceIntegrationTest {
 
         // Regeneration updates existing payslip cleanly
         mockMvc.perform(post("/payroll/employees/10")
-                        .header("X-User-Id", "1")
-                        .header("X-Username", "admin")
-                        .header("X-User-Role", "ROLE_ADMIN")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("year", 2026, "month", 11))))
                 .andExpect(status().isCreated())
@@ -221,9 +221,7 @@ class PayrollServiceIntegrationTest {
 
         // Admin generates prorated payroll for mid-month hire Bob
         mockMvc.perform(post("/payroll/employees/11")
-                        .header("X-User-Id", "1")
-                        .header("X-Username", "admin")
-                        .header("X-User-Role", "ROLE_ADMIN")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("year", 2026, "month", 11))))
                 .andExpect(status().isCreated())
@@ -234,27 +232,31 @@ class PayrollServiceIntegrationTest {
 
         // Admin lists all payslips; employee views own only
         mockMvc.perform(get("/payroll/payslips")
-                        .header("X-User-Id", "1")
-                        .header("X-Username", "admin")
-                        .header("X-User-Role", "ROLE_ADMIN"))
+                        .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(2));
 
         mockMvc.perform(get("/payroll/employees/10?year=2026&month=11")
-                        .header("X-User-Id", "10")
-                        .header("X-Username", "alice")
-                        .header("X-User-Role", "ROLE_EMPLOYEE"))
+                        .header("Authorization", "Bearer " + aliceToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].netPay").value(5155.0));
 
         mockMvc.perform(get("/payroll/employees/10")
-                        .header("X-User-Id", "11")
-                        .header("X-Username", "bob")
-                        .header("X-User-Role", "ROLE_EMPLOYEE"))
+                        .header("Authorization", "Bearer " + bobToken))
                 .andExpect(status().isForbidden());
 
         // Internal endpoints for employee-service
+        String internalToken = registerToken("internal-token", null, "service-account-ems-internal-service", "ROLE_INTERNAL_SERVICE");
+
         mockMvc.perform(get("/internal/payroll/payslips/exists/employee/10"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/internal/payroll/payslips/exists/employee/10")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/internal/payroll/payslips/exists/employee/10")
+                        .header("Authorization", "Bearer " + internalToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.exists").value(true));
 
@@ -262,9 +264,77 @@ class PayrollServiceIntegrationTest {
         employeeDeletedKafkaListener.handleEmployeeDeleted(new EmployeeDeletedEvent(11L, Instant.now()));
 
         mockMvc.perform(get("/employees/11/salary-structure")
-                        .header("X-User-Id", "1")
-                        .header("X-Username", "admin")
-                        .header("X-User-Role", "ROLE_ADMIN"))
+                        .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void monthlyBulkPayrollGenerationSkipsIneligibleAndGeneratesEligible() throws Exception {
+        String adminToken = registerToken("admin-token", 1L, "admin", "ROLE_ADMIN");
+        String aliceToken = registerToken("alice-token", 10L, "alice", "ROLE_EMPLOYEE");
+
+        EmployeeSummary futureHire = new EmployeeSummary(
+                12L, "EMP-00012", "charlie", "Charlie Future", "charlie@example.com",
+                true, EmploymentStatus.ACTIVE, LocalDate.of(2026, 12, 1), null,
+                1L, "Engineering", "ENG", Role.ROLE_EMPLOYEE);
+        EmployeeSummary noSalary = new EmployeeSummary(
+                13L, "EMP-00013", "dana", "Dana NoSalary", "dana@example.com",
+                true, EmploymentStatus.ACTIVE, LocalDate.of(2025, 1, 1), null,
+                1L, "Engineering", "ENG", Role.ROLE_EMPLOYEE);
+
+        when(employeeServiceClient.findById(12L)).thenReturn(Optional.of(futureHire));
+        when(employeeServiceClient.findAllEmployees()).thenReturn(List.of(alice, bob, futureHire, noSalary));
+
+        for (long empId : List.of(10L, 11L, 12L)) {
+            mockMvc.perform(put("/employees/" + empId + "/salary-structure")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "baseSalary", 5000.00,
+                                    "hra", 1000.00,
+                                    "allowances", 500.00,
+                                    "standardDeductions", 200.00,
+                                    "taxRatePercent", 10.00,
+                                    "overtimeHourlyRate", 50.00,
+                                    "effectiveFrom", "2025-01-01"))))
+                    .andExpect(status().isOk());
+        }
+
+        // Non-admin blocked from bulk generation
+        mockMvc.perform(post("/payroll/generate")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("year", 2026, "month", 11))))
+                .andExpect(status().isForbidden());
+
+        // Admin runs bulk monthly payroll generation
+        mockMvc.perform(post("/payroll/generate")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("year", 2026, "month", 11))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.year").value(2026))
+                .andExpect(jsonPath("$.month").value(11))
+                .andExpect(jsonPath("$.generatedCount").value(2))
+                .andExpect(jsonPath("$.skippedCount").value(2))
+                .andExpect(jsonPath("$.payslips.length()").value(2))
+                .andExpect(jsonPath("$.skipped.length()").value(2));
+
+        verify(kafkaTemplate, atLeastOnce()).send(eq("payslip.generated"), anyString(), any(PayslipGeneratedEvent.class));
+    }
+
+    private String registerToken(String token, Long uid, String username, String role) {
+        var builder = Jwt.withTokenValue(token)
+                .header("alg", "RS256")
+                .subject("kc-" + username)
+                .claim("preferred_username", username)
+                .claim("realm_access", Map.of("roles", List.of(role)))
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(300));
+        if (uid != null) {
+            builder.claim("uid", uid);
+        }
+        when(jwtDecoder.decode(token)).thenReturn(builder.build());
+        return token;
     }
 }

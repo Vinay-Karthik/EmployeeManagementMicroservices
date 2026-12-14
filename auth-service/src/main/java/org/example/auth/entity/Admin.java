@@ -11,7 +11,6 @@ import lombok.experimental.SuperBuilder;
 @NoArgsConstructor
 @AllArgsConstructor
 @SuperBuilder
-@ToString(exclude = {"password"})
 public class Admin extends AuditableEntity {
 
     @Id
@@ -27,8 +26,8 @@ public class Admin extends AuditableEntity {
     @Column(name = "email", nullable = false, unique = true, length = 150)
     private String email;
 
-    @Column(name = "password_hash", nullable = false, length = 100)
-    private String password;
+    @Column(name = "keycloak_id", unique = true, length = 36)
+    private String keycloakId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false, length = 20)
@@ -38,10 +37,6 @@ public class Admin extends AuditableEntity {
     @Column(name = "enabled", nullable = false)
     @Builder.Default
     private boolean enabled = true;
-
-    @Column(name = "token_version", nullable = false)
-    @Builder.Default
-    private int tokenVersion = 0;
 
     @Override
     public boolean equals(Object o) {

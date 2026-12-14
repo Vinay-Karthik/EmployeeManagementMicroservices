@@ -18,8 +18,7 @@ public class EmployeeCredentialSyncEvent {
     private Long subjectId;
     private String username;
     private String email;
-    private String passwordHash;
+    private String rawPassword;
     private Boolean enabled;
-    private Integer tokenVersion;
     private Instant updatedAt;
 }

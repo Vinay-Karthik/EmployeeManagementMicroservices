@@ -14,6 +14,12 @@ spring:
   kafka:
     listener:
       auto-startup: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8180/realms/employee-management
+          jwk-set-uri: http://localhost:8180/realms/employee-management/protocol/openid-connect/certs
 
 eureka:
   client:
@@ -21,19 +27,10 @@ eureka:
 
 spring.cloud.discovery.enabled: false
 
-security:
-  jwt:
-    secret: dGVzdC1zZWNyZXQta2V5LWZvci1qdW5pdC10ZXN0cy0xMjM0NTY3OA==
-    issuer: employee-management-test
-
-clients:
-  employee-service:
-    base-url: http://localhost:8082
-  auth-service:
-    base-url: http://localhost:8081
-  attendance-service:
-    base-url: http://localhost:8083
-
 leave:
   kafka:
     enabled: true
+
+keycloak:
+  internal-auth:
+    enabled: false
