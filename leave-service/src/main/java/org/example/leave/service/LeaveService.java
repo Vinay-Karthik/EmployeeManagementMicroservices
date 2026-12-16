@@ -1,7 +1,7 @@
 package org.example.leave.service;
 
+import lombok.extern.slf4j.Slf4j;
 import org.example.leave.client.AttendanceHolidayClient;
-import org.example.leave.client.AuthAdminClient;
 import org.example.leave.client.EmployeeServiceClient;
 import org.example.leave.dto.*;
 import org.example.leave.entity.*;
@@ -12,13 +12,17 @@ import org.example.leave.repository.LeaveBalanceRepository;
 import org.example.leave.repository.LeavePolicyRepository;
 import org.example.leave.repository.LeaveRequestRepository;
 import org.example.leave.security.UserPrincipal;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -33,43 +37,44 @@ import java.util.stream.Collectors;
 
 @Service
 @Transactional
+@Slf4j
 public class LeaveService {
 
     private final LeavePolicyRepository leavePolicyRepository;
     private final LeaveBalanceRepository leaveBalanceRepository;
     private final LeaveRequestRepository leaveRequestRepository;
     private final EmployeeServiceClient employeeServiceClient;
-    private final AuthAdminClient authAdminClient;
     private final AttendanceHolidayClient attendanceHolidayClient;
-    private final ApplicationEventPublisher eventPublisher;
+    private final ObjectProvider<KafkaTemplate<String, Object>> kafkaTemplateProvider;
     private final LeaveMapper leaveMapper;
     private final Executor asyncClientExecutor;
+
+    @Value("${leave.kafka.enabled:true}")
+    private boolean kafkaEnabled;
+
+    @Value("${topics.leave-decision:leave.decision}")
+    private String leaveDecisionTopic;
 
     public LeaveService(
             LeavePolicyRepository leavePolicyRepository,
             LeaveBalanceRepository leaveBalanceRepository,
             LeaveRequestRepository leaveRequestRepository,
             EmployeeServiceClient employeeServiceClient,
-            AuthAdminClient authAdminClient,
             AttendanceHolidayClient attendanceHolidayClient,
-            ApplicationEventPublisher eventPublisher,
+            ObjectProvider<KafkaTemplate<String, Object>> kafkaTemplateProvider,
             LeaveMapper leaveMapper,
             @Qualifier("asyncClientExecutor") Executor asyncClientExecutor) {
         this.leavePolicyRepository = leavePolicyRepository;
         this.leaveBalanceRepository = leaveBalanceRepository;
         this.leaveRequestRepository = leaveRequestRepository;
         this.employeeServiceClient = employeeServiceClient;
-        this.authAdminClient = authAdminClient;
         this.attendanceHolidayClient = attendanceHolidayClient;
-        this.eventPublisher = eventPublisher;
+        this.kafkaTemplateProvider = kafkaTemplateProvider;
         this.leaveMapper = leaveMapper;
         this.asyncClientExecutor = asyncClientExecutor;
     }
 
-    public LeaveBalanceSummaryDto getBalancesByEmployee(
-            Long employeeId,
-            Integer year,
-            UserPrincipal currentUser) {
+    public LeaveBalanceSummaryDto getBalancesByEmployee(Long employeeId, Integer year, UserPrincipal currentUser) {
         if (!currentUser.isAdmin() && !employeeId.equals(currentUser.getId())) {
             throw new AccessDeniedException("You do not have permission to view another employee's leave balances");
         }
@@ -182,7 +187,7 @@ public class LeaveService {
         if (initialStatus == LeaveStatus.APPROVED) {
             publishDecisionEvent(saved, employee, "System", saved.isHalfDay(), workingDates);
         }
-        return leaveMapper.toRequestDto(saved, employee, null, null);
+        return leaveMapper.toRequestDto(saved, employee, null);
     }
 
     public LeaveRequestDto approve(Long id, LeaveDecisionRequest request, UserPrincipal currentUser) {
@@ -206,10 +211,9 @@ public class LeaveService {
         balance.setUsedDays(balance.getUsedDays().add(leaveRequest.getTotalDays()));
         leaveBalanceRepository.save(balance);
 
-        AdminSummary approverAdmin = authAdminClient.findById(currentUser.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Admin", "id", currentUser.getId()));
         leaveRequest.setApproverId(null);
-        leaveRequest.setApproverAdminId(approverAdmin.id());
+        leaveRequest.setApproverAdminId(currentUser.getId());
+        leaveRequest.setApproverName(currentUser.getDisplayName());
 
         String decisionNotes = request != null ? trimToNull(request.decisionNotes()) : null;
 
@@ -221,8 +225,8 @@ public class LeaveService {
         List<LocalDate> workingDates = getWorkingDates(saved.getStartDate(), saved.getEndDate());
 
         EmployeeSummary emp = employeeServiceClient.findById(saved.getEmployeeId()).orElse(null);
-        publishDecisionEvent(saved, emp, approverAdmin.name(), saved.isHalfDay(), workingDates);
-        return leaveMapper.toRequestDto(saved, emp, null, approverAdmin);
+        publishDecisionEvent(saved, emp, currentUser.getDisplayName(), saved.isHalfDay(), workingDates);
+        return leaveMapper.toRequestDto(saved, emp, null);
     }
 
     public LeaveRequestDto reject(Long id, LeaveDecisionRequest request, UserPrincipal currentUser) {
@@ -245,10 +249,9 @@ public class LeaveService {
         balance.setPendingDays(newPending);
         leaveBalanceRepository.save(balance);
 
-        AdminSummary approverAdmin = authAdminClient.findById(currentUser.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Admin", "id", currentUser.getId()));
         leaveRequest.setApproverId(null);
-        leaveRequest.setApproverAdminId(approverAdmin.id());
+        leaveRequest.setApproverAdminId(currentUser.getId());
+        leaveRequest.setApproverName(currentUser.getDisplayName());
 
         String decisionNotes = request != null ? trimToNull(request.decisionNotes()) : null;
 
@@ -258,8 +261,8 @@ public class LeaveService {
 
         LeaveRequest saved = leaveRequestRepository.save(leaveRequest);
         EmployeeSummary emp = employeeServiceClient.findById(saved.getEmployeeId()).orElse(null);
-        publishDecisionEvent(saved, emp, approverAdmin.name(), saved.isHalfDay(), List.of());
-        return leaveMapper.toRequestDto(saved, emp, null, approverAdmin);
+        publishDecisionEvent(saved, emp, currentUser.getDisplayName(), saved.isHalfDay(), List.of());
+        return leaveMapper.toRequestDto(saved, emp, null);
     }
 
     @Transactional(readOnly = true)
@@ -315,34 +318,23 @@ public class LeaveService {
     private Page<LeaveRequestDto> mapPageWithDetails(Page<LeaveRequest> page) {
         List<LeaveRequest> content = page.getContent();
         if (content.isEmpty()) {
-            return page.map(r -> leaveMapper.toRequestDto(r, null, null, null));
+            return page.map(r -> leaveMapper.toRequestDto(r, null, null));
         }
 
         Set<Long> employeeIds = new HashSet<>();
-        Set<Long> adminIds = new HashSet<>();
         for (LeaveRequest r : content) {
             employeeIds.add(r.getEmployeeId());
             if (r.getApproverId() != null) {
                 employeeIds.add(r.getApproverId());
             }
-            if (r.getApproverAdminId() != null) {
-                adminIds.add(r.getApproverAdminId());
-            }
         }
 
-        CompletableFuture<Map<Long, EmployeeSummary>> employeesFuture = CompletableFuture.supplyAsync(
-                () -> employeeServiceClient.findByIds(employeeIds), asyncClientExecutor);
-        CompletableFuture<Map<Long, AdminSummary>> adminsFuture = CompletableFuture.supplyAsync(
-                () -> authAdminClient.findByIds(adminIds), asyncClientExecutor);
-
-        Map<Long, EmployeeSummary> employeesById = joinFuture(employeesFuture);
-        Map<Long, AdminSummary> adminsById = joinFuture(adminsFuture);
+        Map<Long, EmployeeSummary> employeesById = employeeServiceClient.findByIds(employeeIds);
 
         return page.map(r -> leaveMapper.toRequestDto(
                 r,
                 employeesById.get(r.getEmployeeId()),
-                r.getApproverId() != null ? employeesById.get(r.getApproverId()) : null,
-                r.getApproverAdminId() != null ? adminsById.get(r.getApproverAdminId()) : null));
+                r.getApproverId() != null ? employeesById.get(r.getApproverId()) : null));
     }
 
     private void publishDecisionEvent(
@@ -351,7 +343,11 @@ public class LeaveService {
             String approverName,
             boolean halfDay,
             List<LocalDate> workingDates) {
-        eventPublisher.publishEvent(LeaveDecisionEvent.builder()
+        if (!kafkaEnabled) {
+            log.debug("Kafka publishing disabled; skipping event for leaveRequest {}", leaveRequest.getId());
+            return;
+        }
+        LeaveDecisionEvent payload = LeaveDecisionEvent.builder()
                 .leaveRequestId(leaveRequest.getId())
                 .employeeId(leaveRequest.getEmployeeId())
                 .employeeName(emp != null ? emp.name() : null)
@@ -365,7 +361,35 @@ public class LeaveService {
                 .status(leaveRequest.getStatus())
                 .approverName(approverName)
                 .decisionNotes(leaveRequest.getDecisionNotes())
-                .build());
+                .build();
+        String key = String.valueOf(leaveRequest.getId());
+        Runnable sendTask = () -> {
+            KafkaTemplate<String, Object> kafkaTemplate = kafkaTemplateProvider.getIfAvailable();
+            if (kafkaTemplate == null) {
+                log.warn("KafkaTemplate not available; skipping event for leaveRequest {}", leaveRequest.getId());
+                return;
+            }
+            kafkaTemplate.send(leaveDecisionTopic, key, payload)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            log.error("Failed to publish LeaveDecisionEvent for request {}: {}",
+                                    leaveRequest.getId(), ex.getMessage());
+                        } else {
+                            log.info("Published LeaveDecisionEvent for request {} ({}) to topic {}",
+                                    leaveRequest.getId(), leaveRequest.getStatus(), leaveDecisionTopic);
+                        }
+                    });
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    sendTask.run();
+                }
+            });
+        } else {
+            sendTask.run();
+        }
     }
 
     private LeaveBalance getOrCreateBalance(Long employeeId, LeaveType leaveType, int year, LeavePolicy policy) {

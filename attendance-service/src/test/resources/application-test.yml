@@ -27,10 +27,6 @@ eureka:
 
 spring.cloud.discovery.enabled: false
 
-attendance:
-  scheduler:
-    enabled: false
-
 clients:
   leave-service:
     enabled: false

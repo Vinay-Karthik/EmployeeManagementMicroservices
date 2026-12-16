@@ -54,6 +54,9 @@ public class LeaveRequest extends AuditableEntity {
     @Column(name = "approver_admin_id")
     private Long approverAdminId;
 
+    @Column(name = "approver_name", length = 100)
+    private String approverName;
+
     @Column(name = "decision_notes", length = 500)
     private String decisionNotes;
 

@@ -1,6 +1,5 @@
 package org.example.employee;
 
-import org.example.employee.client.AuthServiceClient;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -33,9 +32,6 @@ class ErrorResponseTracingTest {
 
     @Autowired
     private MockMvc mockMvc;
-
-    @MockitoBean
-    private AuthServiceClient authServiceClient;
 
     @MockitoBean
     private KafkaTemplate<String, Object> kafkaTemplate;

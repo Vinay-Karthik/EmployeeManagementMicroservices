@@ -1,5 +1,7 @@
 package org.example.attendance.client;
 
+/*
+// Replaced by direct LeaveServiceFeignClient usage in AttendanceService.
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,3 +37,4 @@ public class LeaveServiceClient {
         }
     }
 }
+*/

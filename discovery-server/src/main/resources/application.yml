@@ -18,9 +18,15 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
 
 logging:
+  structured:
+    format:
+      file: ${LOG_STRUCTURED_FORMAT:logstash}
   file:
     name: ${LOG_FILE:logs/${spring.application.name}.log}
   logback:

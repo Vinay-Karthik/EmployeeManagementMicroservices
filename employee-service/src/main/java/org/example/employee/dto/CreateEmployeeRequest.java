@@ -14,10 +14,6 @@ public record CreateEmployeeRequest(
         @Pattern(regexp = "^[a-zA-Z0-9._-]+$", message = "Username may only contain letters, numbers, dots, underscores, and hyphens (no spaces)")
         String username,
 
-        @NotBlank(message = "Password is required")
-        @Size(min = 8, max = 72, message = "Password must be between 8 and 72 characters")
-        String password,
-
         @NotBlank(message = "Employee name is required")
         @Size(max = 100, message = "Employee name must be at most 100 characters")
         String name,

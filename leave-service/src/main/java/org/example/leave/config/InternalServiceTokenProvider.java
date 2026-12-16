@@ -8,10 +8,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
-import java.time.Instant;
-
 /**
- * Fetches and caches Keycloak client-credentials access tokens for internal service Feign calls.
+ * Fetches fresh Keycloak client-credentials access tokens for internal service Feign calls.
  */
 @Component
 public class InternalServiceTokenProvider {
@@ -21,9 +19,6 @@ public class InternalServiceTokenProvider {
     private final String realm;
     private final String clientId;
     private final String clientSecret;
-
-    private volatile String cachedToken;
-    private volatile Instant expiresAt = Instant.EPOCH;
 
     public InternalServiceTokenProvider(
             ObjectProvider<KeycloakTokenFeignClient> tokenClientProvider,
@@ -43,27 +38,15 @@ public class InternalServiceTokenProvider {
     }
 
     public String getAccessToken() {
-        String token = cachedToken;
-        if (token != null && Instant.now().isBefore(expiresAt.minusSeconds(30))) {
-            return token;
-        }
-        synchronized (this) {
-            if (cachedToken != null && Instant.now().isBefore(expiresAt.minusSeconds(30))) {
-                return cachedToken;
-            }
-            MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
-            form.add("grant_type", "client_credentials");
-            form.add("client_id", clientId);
-            form.add("client_secret", clientSecret);
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
 
-            JsonNode response = tokenClientProvider.getObject().fetchToken(realm, form);
-            if (response == null || !response.hasNonNull("access_token")) {
-                throw new IllegalStateException("Failed to obtain internal service token from Keycloak");
-            }
-            long expiresIn = response.path("expires_in").asLong(300);
-            cachedToken = response.get("access_token").asText();
-            expiresAt = Instant.now().plusSeconds(Math.max(expiresIn, 60));
-            return cachedToken;
+        JsonNode response = tokenClientProvider.getObject().fetchToken(realm, form);
+        if (response == null || !response.hasNonNull("access_token")) {
+            throw new IllegalStateException("Failed to obtain internal service token from Keycloak");
         }
+        return response.get("access_token").asText();
     }
 }

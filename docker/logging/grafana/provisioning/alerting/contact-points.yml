@@ -1,0 +1,12 @@
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: ems-email-alerts
+    receivers:
+      - uid: ems-mailpit-email
+        type: email
+        disableResolveMessage: false
+        settings:
+          addresses: oncall@ems.local
+          singleEmail: true

@@ -2,9 +2,7 @@ package org.example.leave;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.example.leave.client.AttendanceHolidayClient;
-import org.example.leave.client.AuthAdminClient;
 import org.example.leave.client.EmployeeServiceClient;
-import org.example.leave.dto.AdminSummary;
 import org.example.leave.dto.EmployeeSummary;
 import org.example.leave.entity.EmploymentStatus;
 import org.example.leave.entity.LeaveBalance;
@@ -73,9 +71,6 @@ class LeaveServiceIntegrationTest {
     private EmployeeServiceClient employeeServiceClient;
 
     @MockitoBean
-    private AuthAdminClient authAdminClient;
-
-    @MockitoBean
     private AttendanceHolidayClient attendanceHolidayClient;
 
     @MockitoBean
@@ -85,7 +80,6 @@ class LeaveServiceIntegrationTest {
     private JwtDecoder jwtDecoder;
 
     private EmployeeSummary aliceSummary;
-    private AdminSummary adminSummary;
 
     @BeforeEach
     void setUp() {
@@ -96,13 +90,10 @@ class LeaveServiceIntegrationTest {
                 10L, "EMP-00010", "alice", "Alice Smith", "alice@example.com",
                 true, EmploymentStatus.ACTIVE, LocalDate.of(2024, 1, 1), null,
                 1L, "Engineering", "ENG", Role.ROLE_EMPLOYEE);
-        adminSummary = new AdminSummary(1L, "admin", "System Admin", "admin@example.com", Role.ROLE_ADMIN);
 
         when(employeeServiceClient.findById(10L)).thenReturn(Optional.of(aliceSummary));
         when(employeeServiceClient.findByIds(anyCollection())).thenReturn(Map.of(10L, aliceSummary));
         when(employeeServiceClient.findAllEmployees()).thenReturn(List.of(aliceSummary));
-        when(authAdminClient.findById(1L)).thenReturn(Optional.of(adminSummary));
-        when(authAdminClient.findByIds(anyCollection())).thenReturn(Map.of(1L, adminSummary));
         when(attendanceHolidayClient.findHolidayDatesBetween(any(), any())).thenReturn(Set.of());
         when(kafkaTemplate.send(anyString(), anyString(), any()))
                 .thenReturn(CompletableFuture.completedFuture(null));
@@ -228,11 +219,36 @@ class LeaveServiceIntegrationTest {
         assertThat(leaveBalanceRepository.findByEmployeeIdAndLeaveYearOrderByLeaveTypeAsc(10L, 2025)).isEmpty();
     }
 
+    @Test
+    void malformedDateReturnsClearBadRequestMessageAndTraceId() throws Exception {
+        String aliceToken = registerToken("alice-token", 10L, "alice", "ROLE_EMPLOYEE");
+
+        mockMvc.perform(post("/leaves")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .header("X-Correlation-Id", "corr-bad-date")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "employeeId": 10,
+                                  "leaveType": "ANNUAL",
+                                  "startDate": "2026-12-01",
+                                  "endDate": "2026-12-5",
+                                  "halfDay": false,
+                                  "reason": "Personal time off"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Invalid value '2026-12-5' for field 'endDate' (expected LocalDate; use yyyy-MM-dd for dates)"))
+                .andExpect(jsonPath("$.correlationId").value("corr-bad-date"));
+    }
+
     private String registerToken(String token, Long uid, String username, String role) {
         var builder = Jwt.withTokenValue(token)
                 .header("alg", "RS256")
                 .subject("kc-" + username)
                 .claim("preferred_username", username)
+                .claim("name", "admin".equals(username) ? "System Admin" : username)
                 .claim("realm_access", Map.of("roles", List.of(role)))
                 .issuedAt(Instant.now())
                 .expiresAt(Instant.now().plusSeconds(300));

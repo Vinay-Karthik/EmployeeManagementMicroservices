@@ -1,6 +1,5 @@
 package org.example.leave.mapper;
 
-import org.example.leave.dto.AdminSummary;
 import org.example.leave.dto.EmployeeSummary;
 import org.example.leave.dto.LeaveBalanceDto;
 import org.example.leave.dto.LeaveRequestDto;
@@ -23,13 +22,12 @@ public interface LeaveMapper {
     @Mapping(target = "departmentId", source = "employee.departmentId")
     @Mapping(target = "departmentName", source = "employee.departmentName")
     @Mapping(target = "approverId", expression = "java(resolveApproverId(request))")
-    @Mapping(target = "approverName", expression = "java(resolveApproverName(approverEmp, approverAdmin))")
-    @Mapping(target = "approverRole", expression = "java(resolveApproverRole(approverEmp, approverAdmin))")
+    @Mapping(target = "approverName", expression = "java(resolveApproverName(request, approverEmp))")
+    @Mapping(target = "approverRole", expression = "java(resolveApproverRole(request, approverEmp))")
     LeaveRequestDto toRequestDto(
             LeaveRequest request,
             EmployeeSummary employee,
-            EmployeeSummary approverEmp,
-            AdminSummary approverAdmin);
+            EmployeeSummary approverEmp);
 
     default Long resolveApproverId(LeaveRequest request) {
         if (request.getApproverAdminId() != null) {
@@ -38,19 +36,22 @@ public interface LeaveMapper {
         return request.getApproverId();
     }
 
-    default String resolveApproverName(EmployeeSummary approverEmp, AdminSummary approverAdmin) {
-        if (approverAdmin != null) {
-            return approverAdmin.name();
+    default String resolveApproverName(LeaveRequest request, EmployeeSummary approverEmp) {
+        if (request.getApproverName() != null && !request.getApproverName().isBlank()) {
+            return request.getApproverName();
         }
         if (approverEmp != null) {
             return approverEmp.name();
         }
+        if (request.getApproverAdminId() != null) {
+            return "Admin #" + request.getApproverAdminId();
+        }
         return null;
     }
 
-    default String resolveApproverRole(EmployeeSummary approverEmp, AdminSummary approverAdmin) {
-        if (approverAdmin != null) {
-            return approverAdmin.role().name();
+    default String resolveApproverRole(LeaveRequest request, EmployeeSummary approverEmp) {
+        if (request.getApproverAdminId() != null) {
+            return Role.ROLE_ADMIN.name();
         }
         if (approverEmp != null) {
             Role role = approverEmp.role();

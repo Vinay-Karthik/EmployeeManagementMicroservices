@@ -32,7 +32,6 @@ class ApiGatewayApplicationTests {
 
         List<String> routeIds = routes.stream().map(Route::getId).toList();
         assertThat(routeIds).containsExactly(
-                "auth-service-auth",
                 "payroll-service-salary-structure",
                 "payroll-service-payroll",
                 "employee-service-employees",

@@ -44,8 +44,12 @@ public class KeycloakJwtAuthenticationConverter implements Converter<Jwt, Abstra
             throw new BadCredentialsException("Missing required uid claim in Keycloak token");
         }
         Role role = extractRole(jwt);
+        String displayName = jwt.getClaimAsString("name");
+        if (displayName == null || displayName.isBlank()) {
+            displayName = username;
+        }
 
-        UserPrincipal principal = new UserPrincipal(uid, username, role);
+        UserPrincipal principal = new UserPrincipal(uid, username, displayName, role);
         return new UsernamePasswordAuthenticationToken(principal, jwt, principal.getAuthorities());
     }
 

@@ -1,7 +1,9 @@
 package org.example.attendance.service;
 
-import org.example.attendance.client.EmployeeServiceClient;
-import org.example.attendance.client.LeaveServiceClient;
+import feign.FeignException;
+import lombok.extern.slf4j.Slf4j;
+import org.example.attendance.client.EmployeeServiceFeignClient;
+import org.example.attendance.client.LeaveServiceFeignClient;
 import org.example.attendance.dto.*;
 import org.example.attendance.entity.Attendance;
 import org.example.attendance.entity.AttendanceStatus;
@@ -27,32 +29,34 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
+@Slf4j
 @Transactional
 public class AttendanceService {
 
     private static final String LEAVE_ATTENDANCE_MARKER = "LEAVE_SYSTEM";
 
     private final AttendanceRepository attendanceRepository;
-    private final EmployeeServiceClient employeeServiceClient;
+    private final EmployeeServiceFeignClient employeeServiceFeignClient;
     private final HolidayService holidayService;
-    private final LeaveServiceClient leaveServiceClient;
+    private final LeaveServiceFeignClient leaveServiceFeignClient;
     private final AttendanceMapper attendanceMapper;
     private final Executor asyncClientExecutor;
 
     public AttendanceService(
             AttendanceRepository attendanceRepository,
-            EmployeeServiceClient employeeServiceClient,
+            EmployeeServiceFeignClient employeeServiceFeignClient,
             HolidayService holidayService,
-            LeaveServiceClient leaveServiceClient,
+            LeaveServiceFeignClient leaveServiceFeignClient,
             AttendanceMapper attendanceMapper,
             @Qualifier("asyncClientExecutor") Executor asyncClientExecutor) {
         this.attendanceRepository = attendanceRepository;
-        this.employeeServiceClient = employeeServiceClient;
+        this.employeeServiceFeignClient = employeeServiceFeignClient;
         this.holidayService = holidayService;
-        this.leaveServiceClient = leaveServiceClient;
+        this.leaveServiceFeignClient = leaveServiceFeignClient;
         this.attendanceMapper = attendanceMapper;
         this.asyncClientExecutor = asyncClientExecutor;
     }
@@ -65,6 +69,9 @@ public class AttendanceService {
 
     @Value("${attendance.half-day-threshold-minutes:240}")
     private int halfDayThresholdMinutes;
+
+    @Value("${clients.leave-service.enabled:true}")
+    private boolean leaveClientEnabled;
 
     @Transactional(readOnly = true)
     public Page<AttendanceDto> getAll(Pageable pageable, UserPrincipal currentUser) {
@@ -79,8 +86,7 @@ public class AttendanceService {
 
     @Transactional(readOnly = true)
     public Page<AttendanceDto> getByEmployee(Long employeeId, Pageable pageable, UserPrincipal currentUser) {
-        EmployeeSummary emp = employeeServiceClient.findById(employeeId)
-                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", employeeId));
+        EmployeeSummary emp = findEmployeeOrThrow(employeeId);
         checkEmployeeAccess(emp.id(), currentUser);
         return attendanceRepository.findByEmployeeId(employeeId, pageable)
                 .map(a -> attendanceMapper.toDto(a, emp));
@@ -91,13 +97,12 @@ public class AttendanceService {
         Attendance attendance = attendanceRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Attendance", "id", id));
         checkEmployeeAccess(attendance.getEmployeeId(), currentUser);
-        EmployeeSummary emp = employeeServiceClient.findById(attendance.getEmployeeId()).orElse(null);
+        EmployeeSummary emp = findEmployeeOptional(attendance.getEmployeeId()).orElse(null);
         return attendanceMapper.toDto(attendance, emp);
     }
 
     public AttendanceDto checkIn(CheckInRequest req, UserPrincipal currentUser) {
-        EmployeeSummary emp = employeeServiceClient.findById(req.employeeId())
-                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", req.employeeId()));
+        EmployeeSummary emp = findEmployeeOrThrow(req.employeeId());
         checkEmployeeAccess(emp.id(), currentUser);
 
         if (!emp.isActiveForWork()) {
@@ -124,8 +129,7 @@ public class AttendanceService {
     }
 
     public AttendanceDto checkOut(CheckOutRequest req, UserPrincipal currentUser) {
-        EmployeeSummary emp = employeeServiceClient.findById(req.employeeId())
-                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", req.employeeId()));
+        EmployeeSummary emp = findEmployeeOrThrow(req.employeeId());
         checkEmployeeAccess(emp.id(), currentUser);
 
         Attendance a = attendanceRepository.findByEmployeeIdAndDate(req.employeeId(), req.date())
@@ -162,9 +166,9 @@ public class AttendanceService {
         }
 
         CompletableFuture<List<EmployeeSummary>> activeEmployeesFuture = CompletableFuture.supplyAsync(
-                () -> employeeServiceClient.findActiveEmployeesOnDate(date), asyncClientExecutor);
+                () -> findActiveEmployeesOnDate(date), asyncClientExecutor);
         CompletableFuture<Set<Long>> approvedLeaveEmployeeIdsFuture = CompletableFuture.supplyAsync(
-                () -> leaveServiceClient.findApprovedLeaveEmployeeIdsOnDate(date), asyncClientExecutor);
+                () -> findApprovedLeaveEmployeeIdsOnDate(date), asyncClientExecutor);
 
         List<EmployeeSummary> activeEmployees = joinFuture(activeEmployeesFuture);
         if (activeEmployees.isEmpty()) {
@@ -255,8 +259,50 @@ public class AttendanceService {
         Set<Long> employeeIds = page.getContent().stream()
                 .map(Attendance::getEmployeeId)
                 .collect(Collectors.toSet());
-        Map<Long, EmployeeSummary> employeesById = employeeServiceClient.findByIds(employeeIds);
+        Map<Long, EmployeeSummary> employeesById = findEmployeesByIds(employeeIds);
         return page.map(a -> attendanceMapper.toDto(a, employeesById.get(a.getEmployeeId())));
+    }
+
+    private EmployeeSummary findEmployeeOrThrow(Long employeeId) {
+        return findEmployeeOptional(employeeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", employeeId));
+    }
+
+    private Optional<EmployeeSummary> findEmployeeOptional(Long employeeId) {
+        try {
+            return Optional.ofNullable(employeeServiceFeignClient.findById(employeeId));
+        } catch (FeignException.NotFound ex) {
+            return Optional.empty();
+        }
+    }
+
+    private Map<Long, EmployeeSummary> findEmployeesByIds(Set<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        List<EmployeeSummary> list = employeeServiceFeignClient.findByIds(List.copyOf(ids));
+        if (list == null) {
+            return Map.of();
+        }
+        return list.stream().collect(Collectors.toMap(EmployeeSummary::id, Function.identity(), (a, b) -> a));
+    }
+
+    private List<EmployeeSummary> findActiveEmployeesOnDate(LocalDate date) {
+        List<EmployeeSummary> list = employeeServiceFeignClient.findActiveEmployeesOnDate(date.toString());
+        return list != null ? list : List.of();
+    }
+
+    private Set<Long> findApprovedLeaveEmployeeIdsOnDate(LocalDate date) {
+        if (!leaveClientEnabled) {
+            return Set.of();
+        }
+        try {
+            Set<Long> ids = leaveServiceFeignClient.findApprovedLeaveEmployeeIdsOnDate(date.toString());
+            return ids != null ? ids : Set.of();
+        } catch (Exception ex) {
+            log.warn("Failed to query approved leave employee IDs for {}: {}", date, ex.getMessage());
+            return Set.of();
+        }
     }
 
     private void checkEmployeeAccess(Long employeeId, UserPrincipal currentUser) {

@@ -14,11 +14,17 @@ public class UserPrincipal implements UserDetails {
 
     private final Long id;
     private final String username;
+    private final String displayName;
     private final Role role;
 
     public UserPrincipal(Long id, String username, Role role) {
+        this(id, username, username, role);
+    }
+
+    public UserPrincipal(Long id, String username, String displayName, Role role) {
         this.id = id;
         this.username = username;
+        this.displayName = (displayName != null && !displayName.isBlank()) ? displayName : username;
         this.role = role;
     }
 

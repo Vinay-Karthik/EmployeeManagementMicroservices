@@ -4,9 +4,7 @@ import feign.RequestInterceptor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpHeaders;
 
-/**
- * Per-client Feign configuration that attaches a service-account Bearer token to internal calls.
- */
+
 public class InternalFeignAuthConfig {
 
     @Bean

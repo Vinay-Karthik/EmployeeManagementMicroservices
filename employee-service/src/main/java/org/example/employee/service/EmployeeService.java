@@ -1,11 +1,10 @@
 package org.example.employee.service;
 
 import lombok.RequiredArgsConstructor;
-import org.example.employee.client.AuthServiceClient;
+import lombok.extern.slf4j.Slf4j;
 import org.example.employee.dto.*;
 import org.example.employee.entity.*;
 import org.example.employee.event.EmployeeCreatedEvent;
-import org.example.employee.event.EmployeeCredentialSyncEvent;
 import org.example.employee.event.EmployeeDeletedEvent;
 import org.example.employee.exception.DuplicateResourceException;
 import org.example.employee.exception.ResourceNotFoundException;
@@ -13,13 +12,17 @@ import org.example.employee.mapper.EmployeeMapper;
 import org.example.employee.repository.DepartmentRepository;
 import org.example.employee.repository.EmployeeRepository;
 import org.example.employee.security.EmployeePrincipal;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -30,13 +33,22 @@ import java.util.Locale;
 @Service
 @Transactional
 @RequiredArgsConstructor
+@Slf4j
 public class EmployeeService {
 
     private final EmployeeRepository employeeRepository;
     private final DepartmentRepository departmentRepository;
-    private final AuthServiceClient authServiceClient;
-    private final ApplicationEventPublisher eventPublisher;
+    private final ObjectProvider<KafkaTemplate<String, Object>> kafkaTemplateProvider;
     private final EmployeeMapper employeeMapper;
+
+    @Value("${employee.kafka.enabled:true}")
+    private boolean kafkaEnabled;
+
+    @Value("${topics.employee-created:employee.created}")
+    private String employeeCreatedTopic;
+
+    @Value("${topics.employee-deleted:employee.deleted}")
+    private String employeeDeletedTopic;
 
     @Transactional(readOnly = true)
     public Page<EmployeeDto> getAll(Pageable pageable, EmployeePrincipal currentUser) {
@@ -63,10 +75,10 @@ public class EmployeeService {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         String employeeCode = normalizeCode(request.employeeCode());
 
-        if (employeeRepository.existsByUsername(username) || authServiceClient.existsByUsername(username)) {
+        if (employeeRepository.existsByUsername(username)) {
             throw new DuplicateResourceException("Username is already taken");
         }
-        if (employeeRepository.existsByEmailIgnoreCase(email) || authServiceClient.existsByEmail(email)) {
+        if (employeeRepository.existsByEmailIgnoreCase(email)) {
             throw new DuplicateResourceException("Employee email already exists: " + email);
         }
         if (employeeCode != null && employeeRepository.existsByEmployeeCodeIgnoreCase(employeeCode)) {
@@ -104,24 +116,14 @@ public class EmployeeService {
             savedEmployee = employeeRepository.save(savedEmployee);
         }
 
-        String keycloakId = authServiceClient.syncCredential(
-                savedEmployee.getId(),
-                savedEmployee.getUsername(),
-                savedEmployee.getEmail(),
-                request.password(),
-                savedEmployee.isEnabled()
-        ).orElse(null);
-        if (keycloakId != null) {
-            savedEmployee.setKeycloakId(keycloakId);
-            savedEmployee = employeeRepository.save(savedEmployee);
-        }
-
-        eventPublisher.publishEvent(new EmployeeCreatedEvent(
-                savedEmployee.getId(),
-                savedEmployee.getUsername(),
-                savedEmployee.getName(),
-                savedEmployee.getEmail()
-        ));
+        publishAfterCommit(
+                employeeCreatedTopic,
+                String.valueOf(savedEmployee.getId()),
+                new EmployeeCreatedEvent(
+                        savedEmployee.getId(),
+                        savedEmployee.getUsername(),
+                        savedEmployee.getName(),
+                        savedEmployee.getEmail()));
 
         return employeeMapper.toDto(savedEmployee);
     }
@@ -133,9 +135,7 @@ public class EmployeeService {
                 .orElseThrow(() -> new ResourceNotFoundException("Employee", "id", id));
 
         String email = request.email().trim().toLowerCase(Locale.ROOT);
-        boolean emailChanged = !email.equalsIgnoreCase(e.getEmail());
-        if (employeeRepository.existsByEmailIgnoreCaseAndIdNot(email, id)
-                || (emailChanged && authServiceClient.existsByEmail(email))) {
+        if (employeeRepository.existsByEmailIgnoreCaseAndIdNot(email, id)) {
             throw new DuplicateResourceException("Employee email already exists: " + email);
         }
 
@@ -164,9 +164,6 @@ public class EmployeeService {
         }
 
         Employee saved = employeeRepository.save(e);
-        if (emailChanged) {
-            publishCredentialSyncEvent(saved);
-        }
         return employeeMapper.toDto(saved);
     }
 
@@ -177,7 +174,10 @@ public class EmployeeService {
             throw new ResourceNotFoundException("Employee", "id", id);
         }
         employeeRepository.deleteById(id);
-        eventPublisher.publishEvent(new EmployeeDeletedEvent(id, Instant.now()));
+        publishAfterCommit(
+                employeeDeletedTopic,
+                String.valueOf(id),
+                new EmployeeDeletedEvent(id, Instant.now()));
     }
 
     @Transactional(readOnly = true)
@@ -216,14 +216,36 @@ public class EmployeeService {
         return employeeRepository.existsById(id);
     }
 
-    private void publishCredentialSyncEvent(Employee employee) {
-        eventPublisher.publishEvent(EmployeeCredentialSyncEvent.builder()
-                .subjectId(employee.getId())
-                .username(employee.getUsername())
-                .email(employee.getEmail())
-                .enabled(employee.isEnabled())
-                .updatedAt(Instant.now())
-                .build());
+    private void publishAfterCommit(String topic, String key, Object payload) {
+        if (!kafkaEnabled) {
+            log.debug("Kafka publishing disabled; skipping {} for key {}", topic, key);
+            return;
+        }
+        Runnable sendTask = () -> {
+            KafkaTemplate<String, Object> kafkaTemplate = kafkaTemplateProvider.getIfAvailable();
+            if (kafkaTemplate == null) {
+                log.warn("KafkaTemplate not available; skipping {} for key {}", topic, key);
+                return;
+            }
+            kafkaTemplate.send(topic, key, payload)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            log.error("Failed to publish {} for key {}: {}", topic, key, ex.getMessage());
+                        } else {
+                            log.info("Published {} for key {}", topic, key);
+                        }
+                    });
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    sendTask.run();
+                }
+            });
+        } else {
+            sendTask.run();
+        }
     }
 
     private String normalizeCode(String code) {

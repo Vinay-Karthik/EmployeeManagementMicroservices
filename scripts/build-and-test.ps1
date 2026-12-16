@@ -6,7 +6,6 @@ $ErrorActionPreference = "Stop"
 
 $services = @(
     "discovery-server",
-    "auth-service",
     "employee-service",
     "attendance-service",
     "leave-service",
@@ -32,4 +31,4 @@ foreach ($svc in $services) {
     }
 }
 
-Write-Host "`nAll 8 microservices passed ($goal)!" -ForegroundColor Green
+Write-Host "`nAll 7 microservices passed ($goal)!" -ForegroundColor Green

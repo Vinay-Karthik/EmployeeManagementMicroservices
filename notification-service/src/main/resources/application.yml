@@ -37,7 +37,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
   tracing:
     enabled: ${TRACING_ENABLED:true}
     sampling:
@@ -54,6 +57,9 @@ management:
       endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 
 logging:
+  structured:
+    format:
+      file: ${LOG_STRUCTURED_FORMAT:logstash}
   pattern:
     level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-},%X{X-Correlation-Id:-}]"
   file:

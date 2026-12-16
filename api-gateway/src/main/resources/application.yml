@@ -15,14 +15,6 @@ spring:
   cloud:
     gateway:
       routes:
-        # Phase 1: Extracted Auth Service
-        - id: auth-service-auth
-          uri: ${AUTH_SERVICE_URI:lb://auth-service}
-          predicates:
-            - Path=/api/auth/**
-          filters:
-            - StripPrefix=1
-
         # Phase 4: Extracted Payroll & Salary Structure Service (before /api/employees/**)
         - id: payroll-service-salary-structure
           uri: ${PAYROLL_SERVICE_URI:lb://payroll-service}
@@ -80,7 +72,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,gateway
+        include: health,info,gateway,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
   tracing:
     enabled: ${TRACING_ENABLED:true}
     sampling:
@@ -97,6 +92,9 @@ management:
       endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 
 logging:
+  structured:
+    format:
+      file: ${LOG_STRUCTURED_FORMAT:logstash}
   pattern:
     level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-},%X{X-Correlation-Id:-}]"
   file:

@@ -24,17 +24,9 @@ eureka:
 
 spring.cloud.discovery.enabled: false
 
-clients:
-  auth-service:
-    enabled: false
-
 employee:
   kafka:
     enabled: true
-
-keycloak:
-  internal-auth:
-    enabled: false
 
 management:
   tracing:

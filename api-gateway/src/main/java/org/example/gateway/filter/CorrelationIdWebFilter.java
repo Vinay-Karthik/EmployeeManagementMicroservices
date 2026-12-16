@@ -15,11 +15,6 @@ import reactor.core.publisher.Mono;
 
 import java.util.UUID;
 
-/**
- * Ensures every incoming request carries an {@code X-Correlation-Id} header before
- * Micrometer Observation/Baggage extracts headers, and echoes {@code X-Correlation-Id}
- * and {@code X-Trace-Id} on the HTTP response.
- */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class CorrelationIdWebFilter implements WebFilter {

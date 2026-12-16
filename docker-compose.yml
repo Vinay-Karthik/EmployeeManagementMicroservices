@@ -1,3 +1,5 @@
+#  docker compose up -d kafka keycloak jaeger loki promtail prometheus mailpit grafana
+
 services:
   mysql:
     image: mysql:8.4
@@ -5,7 +7,7 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
     ports:
-      - "3306:3306"
+      - "3307:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       - ./docker/mysql-init:/docker-entrypoint-initdb.d
@@ -60,210 +62,76 @@ services:
       - "4317:4317"
       - "4318:4318"
 
-  discovery-server:
-    build: ./discovery-server
-    container_name: ems-discovery-server
+  loki:
+    image: grafana/loki:3.3.2
+    container_name: ems-loki
+    command: ["-config.file=/etc/loki/local-config.yaml"]
     ports:
-      - "8761:8761"
-    environment:
-      EUREKA_HOSTNAME: discovery-server
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8761/actuator/health | grep -q UP"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      - "3100:3100"
+    volumes:
+      - ./docker/logging/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - loki_data:/loki
 
-  auth-service:
-    build: ./auth-service
-    container_name: ems-auth-service
+  promtail:
+    image: grafana/promtail:3.3.2
+    container_name: ems-promtail
+    command: ["-config.file=/etc/promtail/config.yml"]
     depends_on:
-      mysql:
-        condition: service_healthy
-      kafka:
-        condition: service_started
-      keycloak:
-        condition: service_started
-      discovery-server:
-        condition: service_healthy
-    ports:
-      - "8081:8081"
-    environment:
-      AUTH_DB_URL: jdbc:mysql://mysql:3306/auth_db?createDatabaseIfNotExist=true
-      AUTH_DB_USERNAME: root
-      AUTH_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      EUREKA_URI: http://discovery-server:8761/eureka/
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
-      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
-      KEYCLOAK_SERVER_URL: ${KEYCLOAK_SERVER_URL:-http://keycloak:8080}
-      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-employee-management}
-      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-ems-api}
-      KEYCLOAK_ADMIN_CLIENT_ID: ${KEYCLOAK_ADMIN_CLIENT_ID:-ems-admin-sync}
-      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-ems-admin-sync-secret}
-      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
+      - loki
+    volumes:
+      - ./docker/logging/promtail-config.yml:/etc/promtail/config.yml:ro
+      - ./logs:/var/log/ems:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - promtail_positions:/tmp
 
-  employee-service:
-    build: ./employee-service
-    container_name: ems-employee-service
-    depends_on:
-      mysql:
-        condition: service_healthy
-      kafka:
-        condition: service_started
-      discovery-server:
-        condition: service_healthy
-      auth-service:
-        condition: service_started
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: ems-prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
-      - "8082:8082"
-    environment:
-      EMPLOYEE_DB_URL: jdbc:mysql://mysql:3306/employee_db?createDatabaseIfNotExist=true
-      EMPLOYEE_DB_USERNAME: root
-      EMPLOYEE_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      EUREKA_URI: http://discovery-server:8761/eureka/
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
-      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
-      KEYCLOAK_SERVER_URL: ${KEYCLOAK_SERVER_URL:-http://keycloak:8080}
-      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-employee-management}
-      INTERNAL_AUTH_ENABLED: ${INTERNAL_AUTH_ENABLED:-true}
-      INTERNAL_AUTH_CLIENT_ID: ${INTERNAL_AUTH_CLIENT_ID:-ems-internal-service}
-      INTERNAL_AUTH_CLIENT_SECRET: ${INTERNAL_AUTH_CLIENT_SECRET:-ems-internal-service-secret}
-      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
+      - "9090:9090"
+    volumes:
+      - ./docker/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
 
-  attendance-service:
-    build: ./attendance-service
-    container_name: ems-attendance-service
-    depends_on:
-      mysql:
-        condition: service_healthy
-      kafka:
-        condition: service_started
-      discovery-server:
-        condition: service_healthy
-      employee-service:
-        condition: service_started
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: ems-mailpit
     ports:
-      - "8083:8083"
-    environment:
-      ATTENDANCE_DB_URL: jdbc:mysql://mysql:3306/attendance_db?createDatabaseIfNotExist=true
-      ATTENDANCE_DB_USERNAME: root
-      ATTENDANCE_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      EUREKA_URI: http://discovery-server:8761/eureka/
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
-      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
-      KEYCLOAK_SERVER_URL: ${KEYCLOAK_SERVER_URL:-http://keycloak:8080}
-      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-employee-management}
-      INTERNAL_AUTH_ENABLED: ${INTERNAL_AUTH_ENABLED:-true}
-      INTERNAL_AUTH_CLIENT_ID: ${INTERNAL_AUTH_CLIENT_ID:-ems-internal-service}
-      INTERNAL_AUTH_CLIENT_SECRET: ${INTERNAL_AUTH_CLIENT_SECRET:-ems-internal-service-secret}
-      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
+      - "8025:8025"
+      - "1025:1025"
 
-  leave-service:
-    build: ./leave-service
-    container_name: ems-leave-service
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: ems-grafana
     depends_on:
-      mysql:
-        condition: service_healthy
-      kafka:
-        condition: service_started
-      discovery-server:
-        condition: service_healthy
-      auth-service:
-        condition: service_started
-      employee-service:
-        condition: service_started
-      attendance-service:
-        condition: service_started
+      - loki
+      - prometheus
+      - mailpit
     ports:
-      - "8084:8084"
+      - "3000:3000"
     environment:
-      LEAVE_DB_URL: jdbc:mysql://mysql:3306/leave_db?createDatabaseIfNotExist=true
-      LEAVE_DB_USERNAME: root
-      LEAVE_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      EUREKA_URI: http://discovery-server:8761/eureka/
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
-      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
-      KEYCLOAK_SERVER_URL: ${KEYCLOAK_SERVER_URL:-http://keycloak:8080}
-      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-employee-management}
-      INTERNAL_AUTH_ENABLED: ${INTERNAL_AUTH_ENABLED:-true}
-      INTERNAL_AUTH_CLIENT_ID: ${INTERNAL_AUTH_CLIENT_ID:-ems-internal-service}
-      INTERNAL_AUTH_CLIENT_SECRET: ${INTERNAL_AUTH_CLIENT_SECRET:-ems-internal-service-secret}
-      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
-
-  payroll-service:
-    build: ./payroll-service
-    container_name: ems-payroll-service
-    depends_on:
-      mysql:
-        condition: service_healthy
-      kafka:
-        condition: service_started
-      discovery-server:
-        condition: service_healthy
-      employee-service:
-        condition: service_started
-      attendance-service:
-        condition: service_started
-      leave-service:
-        condition: service_started
-    ports:
-      - "8085:8085"
-    environment:
-      PAYROLL_DB_URL: jdbc:mysql://mysql:3306/payroll_db?createDatabaseIfNotExist=true
-      PAYROLL_DB_USERNAME: root
-      PAYROLL_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      EUREKA_URI: http://discovery-server:8761/eureka/
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
-      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
-      KEYCLOAK_SERVER_URL: ${KEYCLOAK_SERVER_URL:-http://keycloak:8080}
-      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-employee-management}
-      INTERNAL_AUTH_ENABLED: ${INTERNAL_AUTH_ENABLED:-true}
-      INTERNAL_AUTH_CLIENT_ID: ${INTERNAL_AUTH_CLIENT_ID:-ems-internal-service}
-      INTERNAL_AUTH_CLIENT_SECRET: ${INTERNAL_AUTH_CLIENT_SECRET:-ems-internal-service-secret}
-      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
-
-  notification-service:
-    build: ./notification-service
-    container_name: ems-notification-service
-    depends_on:
-      kafka:
-        condition: service_started
-      discovery-server:
-        condition: service_healthy
-    ports:
-      - "8086:8086"
-    environment:
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      EUREKA_URI: http://discovery-server:8761/eureka/
-      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
-
-  api-gateway:
-    build: ./api-gateway
-    container_name: ems-api-gateway
-    depends_on:
-      discovery-server:
-        condition: service_healthy
-      auth-service:
-        condition: service_started
-      employee-service:
-        condition: service_started
-      attendance-service:
-        condition: service_started
-      leave-service:
-        condition: service_started
-      payroll-service:
-        condition: service_started
-    ports:
-      - "8080:8080"
-    environment:
-      EUREKA_URI: http://discovery-server:8761/eureka/
-      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/employee-management}
-      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-http://keycloak:8080/realms/employee-management/protocol/openid-connect/certs}
-      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://jaeger:4318/v1/traces}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS_ENABLED:-true}
+      GF_AUTH_ANONYMOUS_ORG_ROLE: ${GRAFANA_ANONYMOUS_ROLE:-Admin}
+      GF_SMTP_ENABLED: "true"
+      GF_SMTP_HOST: mailpit:1025
+      GF_SMTP_FROM_ADDRESS: alerts@ems.local
+      GF_SMTP_FROM_NAME: EMS Alerting
+      GF_SMTP_SKIP_VERIFY: "true"
+    volumes:
+      - ./docker/logging/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
 
 volumes:
   mysql_data:
+  loki_data:
+  grafana_data:
+  promtail_positions:
+  prometheus_data:

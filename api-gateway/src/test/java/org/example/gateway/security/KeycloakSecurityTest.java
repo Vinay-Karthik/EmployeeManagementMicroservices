@@ -2,6 +2,7 @@ package org.example.gateway.security;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.reactive.AutoConfigureWebTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
@@ -20,6 +21,7 @@ import static org.springframework.security.test.web.reactive.server.SecurityMock
         "management.tracing.enabled=false"
 })
 @AutoConfigureWebTestClient
+@AutoConfigureObservability
 class KeycloakSecurityTest {
 
     @Autowired
@@ -52,6 +54,14 @@ class KeycloakSecurityTest {
     void permitsActuatorHealthWithoutToken() {
         webTestClient.get()
                 .uri("/actuator/health")
+                .exchange()
+                .expectStatus().isOk();
+    }
+
+    @Test
+    void permitsActuatorPrometheusWithoutToken() {
+        webTestClient.get()
+                .uri("/actuator/prometheus")
                 .exchange()
                 .expectStatus().isOk();
     }

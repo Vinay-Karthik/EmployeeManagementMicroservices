@@ -1,5 +1,6 @@
 package org.example.payroll.service;
 
+import lombok.extern.slf4j.Slf4j;
 import org.example.payroll.client.AttendanceServiceClient;
 import org.example.payroll.client.EmployeeServiceClient;
 import org.example.payroll.client.LeaveServiceClient;
@@ -13,13 +14,17 @@ import org.example.payroll.mapper.PayrollMapper;
 import org.example.payroll.repository.PayslipRepository;
 import org.example.payroll.repository.SalaryStructureRepository;
 import org.example.payroll.security.UserPrincipal;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -34,6 +39,7 @@ import java.util.concurrent.Executor;
 
 @Service
 @Transactional
+@Slf4j
 public class PayrollService {
 
     private final SalaryStructureRepository salaryStructureRepository;
@@ -41,10 +47,16 @@ public class PayrollService {
     private final EmployeeServiceClient employeeServiceClient;
     private final AttendanceServiceClient attendanceServiceClient;
     private final LeaveServiceClient leaveServiceClient;
-    private final ApplicationEventPublisher eventPublisher;
+    private final ObjectProvider<KafkaTemplate<String, Object>> kafkaTemplateProvider;
     private final PayrollCalculator payrollCalculator;
     private final PayrollMapper payrollMapper;
     private final Executor asyncClientExecutor;
+
+    @Value("${payroll.kafka.enabled:true}")
+    private boolean kafkaEnabled;
+
+    @Value("${topics.payslip-generated:payslip.generated}")
+    private String payslipGeneratedTopic;
 
     public PayrollService(
             SalaryStructureRepository salaryStructureRepository,
@@ -52,7 +64,7 @@ public class PayrollService {
             EmployeeServiceClient employeeServiceClient,
             AttendanceServiceClient attendanceServiceClient,
             LeaveServiceClient leaveServiceClient,
-            ApplicationEventPublisher eventPublisher,
+            ObjectProvider<KafkaTemplate<String, Object>> kafkaTemplateProvider,
             PayrollCalculator payrollCalculator,
             PayrollMapper payrollMapper,
             @Qualifier("asyncClientExecutor") Executor asyncClientExecutor) {
@@ -61,7 +73,7 @@ public class PayrollService {
         this.employeeServiceClient = employeeServiceClient;
         this.attendanceServiceClient = attendanceServiceClient;
         this.leaveServiceClient = leaveServiceClient;
-        this.eventPublisher = eventPublisher;
+        this.kafkaTemplateProvider = kafkaTemplateProvider;
         this.payrollCalculator = payrollCalculator;
         this.payrollMapper = payrollMapper;
         this.asyncClientExecutor = asyncClientExecutor;
@@ -225,7 +237,7 @@ public class PayrollService {
 
         Payslip saved = payslipRepository.save(payslip);
 
-        eventPublisher.publishEvent(PayslipGeneratedEvent.builder()
+        publishPayslipGeneratedEvent(PayslipGeneratedEvent.builder()
                 .payslipId(saved.getId())
                 .employeeId(emp.id())
                 .employeeName(emp.name())
@@ -238,6 +250,41 @@ public class PayrollService {
                 .build());
 
         return payrollMapper.toPayslipDto(saved, emp);
+    }
+
+    private void publishPayslipGeneratedEvent(PayslipGeneratedEvent payload) {
+        if (!kafkaEnabled) {
+            log.debug("Kafka publishing disabled; skipping event for payslip {}", payload.getPayslipId());
+            return;
+        }
+        String key = String.valueOf(payload.getPayslipId());
+        Runnable sendTask = () -> {
+            KafkaTemplate<String, Object> kafkaTemplate = kafkaTemplateProvider.getIfAvailable();
+            if (kafkaTemplate == null) {
+                log.warn("KafkaTemplate not available; skipping event for payslip {}", payload.getPayslipId());
+                return;
+            }
+            kafkaTemplate.send(payslipGeneratedTopic, key, payload)
+                    .whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            log.error("Failed to publish PayslipGeneratedEvent for payslip {}: {}",
+                                    payload.getPayslipId(), ex.getMessage());
+                        } else {
+                            log.info("Published PayslipGeneratedEvent for payslip {} ({}-{}) to topic {}",
+                                    payload.getPayslipId(), payload.getYear(), payload.getMonth(), payslipGeneratedTopic);
+                        }
+                    });
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    sendTask.run();
+                }
+            });
+        } else {
+            sendTask.run();
+        }
     }
 
     @Transactional(readOnly = true)

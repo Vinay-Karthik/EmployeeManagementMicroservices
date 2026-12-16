@@ -2,8 +2,8 @@ package org.example.attendance;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.example.attendance.client.EmployeeServiceClient;
-import org.example.attendance.client.LeaveServiceClient;
+import org.example.attendance.client.EmployeeServiceFeignClient;
+import org.example.attendance.client.LeaveServiceFeignClient;
 import org.example.attendance.dto.EmployeeSummary;
 import org.example.attendance.entity.AttendanceStatus;
 import org.example.attendance.entity.EmploymentStatus;
@@ -30,12 +30,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -65,10 +64,10 @@ class AttendanceServiceIntegrationTest {
     private RecordMessageConverter recordMessageConverter;
 
     @MockitoBean
-    private EmployeeServiceClient employeeServiceClient;
+    private EmployeeServiceFeignClient employeeServiceFeignClient;
 
     @MockitoBean
-    private LeaveServiceClient leaveServiceClient;
+    private LeaveServiceFeignClient leaveServiceFeignClient;
 
     @MockitoBean
     private JwtDecoder jwtDecoder;
@@ -83,10 +82,10 @@ class AttendanceServiceIntegrationTest {
                 10L, "EMP-00010", "alice", "Alice Smith", "alice@example.com",
                 true, EmploymentStatus.ACTIVE, LocalDate.of(2024, 1, 1), null,
                 1L, "Engineering", "ENG", Role.ROLE_EMPLOYEE);
-        when(employeeServiceClient.findById(10L)).thenReturn(Optional.of(aliceSummary));
-        when(employeeServiceClient.findByIds(anyCollection())).thenReturn(Map.of(10L, aliceSummary));
-        when(employeeServiceClient.findActiveEmployeesOnDate(any())).thenReturn(List.of(aliceSummary));
-        when(leaveServiceClient.findApprovedLeaveEmployeeIdsOnDate(any())).thenReturn(Set.of());
+        when(employeeServiceFeignClient.findById(10L)).thenReturn(aliceSummary);
+        when(employeeServiceFeignClient.findByIds(anyList())).thenReturn(List.of(aliceSummary));
+        when(employeeServiceFeignClient.findActiveEmployeesOnDate(anyString())).thenReturn(List.of(aliceSummary));
+        when(leaveServiceFeignClient.findApprovedLeaveEmployeeIdsOnDate(anyString())).thenReturn(Set.of());
     }
 
     @Test

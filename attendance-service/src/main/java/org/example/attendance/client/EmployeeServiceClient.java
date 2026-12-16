@@ -1,5 +1,7 @@
 package org.example.attendance.client;
 
+/*
+// Replaced by direct EmployeeServiceFeignClient usage in AttendanceService.
 import feign.FeignException;
 import org.example.attendance.dto.EmployeeSummary;
 import org.springframework.beans.factory.ObjectProvider;
@@ -43,3 +45,4 @@ public class EmployeeServiceClient {
         return list != null ? list : List.of();
     }
 }
+*/

@@ -2,9 +2,7 @@ package org.example.employee;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.example.employee.client.AuthServiceClient;
 import org.example.employee.event.EmployeeCreatedEvent;
-import org.example.employee.event.EmployeeCredentialSyncEvent;
 import org.example.employee.event.EmployeeDeletedEvent;
 import org.example.employee.repository.DepartmentRepository;
 import org.example.employee.repository.EmployeeRepository;
@@ -54,9 +52,6 @@ class EmployeeServiceIntegrationTest {
     private DepartmentRepository departmentRepository;
 
     @MockitoBean
-    private AuthServiceClient authServiceClient;
-
-    @MockitoBean
     private KafkaTemplate<String, Object> kafkaTemplate;
 
     @MockitoBean
@@ -66,10 +61,6 @@ class EmployeeServiceIntegrationTest {
     void setUp() {
         employeeRepository.deleteAll();
         departmentRepository.deleteAll();
-        when(authServiceClient.existsByUsername(anyString())).thenReturn(false);
-        when(authServiceClient.existsByEmail(anyString())).thenReturn(false);
-        when(authServiceClient.syncCredential(anyLong(), anyString(), anyString(), anyString(), anyBoolean()))
-                .thenReturn(Optional.of("kc-emp-id"));
         when(kafkaTemplate.send(anyString(), anyString(), any()))
                 .thenReturn(CompletableFuture.completedFuture(null));
     }
@@ -97,7 +88,6 @@ class EmployeeServiceIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "username", "alice",
-                                "password", "password123",
                                 "name", "Alice Smith",
                                 "email", "alice@example.com",
                                 "jobTitle", "Software Engineer",
@@ -110,10 +100,6 @@ class EmployeeServiceIntegrationTest {
 
         JsonNode empJson = objectMapper.readTree(empRes.getResponse().getContentAsString());
         Long empId = empJson.get("employee_Id").asLong();
-
-        verify(authServiceClient).syncCredential(eq(empId), eq("alice"), eq("alice@example.com"),
-                eq("password123"), eq(true));
-        assertThat(employeeRepository.findById(empId).orElseThrow().getKeycloakId()).isEqualTo("kc-emp-id");
 
         verify(kafkaTemplate).send(eq("employee.created"), eq(String.valueOf(empId)),
                 argThat(payload -> payload instanceof EmployeeCreatedEvent event
@@ -149,7 +135,6 @@ class EmployeeServiceIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "username", "bob",
-                                "password", "password123",
                                 "name", "Bob",
                                 "email", "bob@example.com",
                                 "hireDate", "2024-02-01"))))
@@ -190,7 +175,7 @@ class EmployeeServiceIntegrationTest {
     }
 
     @Test
-    void updateEmployeeEmailChangePublishesCredentialSyncEvent() throws Exception {
+    void updateEmployeeUpdatesProfileAndEmail() throws Exception {
         String adminToken = registerToken("admin-token", 1L, "admin", "ROLE_ADMIN");
 
         MvcResult empRes = mockMvc.perform(post("/employees")
@@ -198,7 +183,6 @@ class EmployeeServiceIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "username", "charlie",
-                                "password", "password123",
                                 "name", "Charlie Brown",
                                 "email", "charlie@example.com",
                                 "hireDate", "2024-03-01"))))
@@ -218,13 +202,6 @@ class EmployeeServiceIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Charlie Brown Jr"))
                 .andExpect(jsonPath("$.email").value("charlie.new@example.com"));
-
-        verify(kafkaTemplate).send(eq("employee.credential-sync"), eq(String.valueOf(empId)),
-                argThat(payload -> payload instanceof EmployeeCredentialSyncEvent event
-                        && event.getSubjectId().equals(empId)
-                        && "charlie".equals(event.getUsername())
-                        && "charlie.new@example.com".equals(event.getEmail())
-                        && Boolean.TRUE.equals(event.getEnabled())));
     }
 
     @Test
@@ -236,7 +213,6 @@ class EmployeeServiceIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "username", "dana",
-                                "password", "password123",
                                 "name", "Dana White",
                                 "email", "dana@example.com",
                                 "hireDate", "2024-04-01"))))
@@ -265,7 +241,6 @@ class EmployeeServiceIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "username", "Vinay karthik",
-                                "password", "password123",
                                 "name", "Vinay karthik",
                                 "email", "vinaykarthik@example.com",
                                 "hireDate", "2025-01-15"))))
